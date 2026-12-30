@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import threading
 from pathlib import Path
+from signalclaw._store import write_snapshot
 from typing import List, Optional
 
 from .rules import Alert
@@ -12,16 +13,17 @@ class AlertStore:
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         if not self.path.exists():
-            self.path.write_text(json.dumps({"alerts": []}, indent=2))
+            write_snapshot(self.path, json.dumps({"alerts": []}, indent=2))
 
     def _read(self) -> List[Alert]:
-        raw = json.loads(self.path.read_text() or '{"alerts":[]}')
+        with self._lock:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
         return [Alert.from_dict(a) for a in raw.get("alerts", [])]
 
     def _write(self, alerts: List[Alert]) -> None:
-        self.path.write_text(
+        write_snapshot(self.path,
             json.dumps({"alerts": [a.to_dict() for a in alerts]}, indent=2, sort_keys=True)
         )
 
