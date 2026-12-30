@@ -29,4 +29,6 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - run: pip install -e .
-      - run: pytest -q
+      # Many test files set their own keys when they load, so each file needs a
+      # process of its own.
+      - run: printf '%s\n' tests/test_*.py | xargs -P 4 -n 1 pytest -q

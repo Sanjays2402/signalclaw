@@ -10,7 +10,13 @@ You need Python 3.11 or newer, and Node 22 for the interface.
 
 ```bash
 pip install -e .
-pytest -q
+pytest -q tests/test_portfolio.py   # one file at a time
+```
+
+Many test files set their own keys when they load, so running them all together gives false "invalid api key" errors. This runs every file on its own, as CI does (in bash):
+
+```bash
+printf '%s\n' tests/test_*.py | xargs -P 4 -n 1 pytest -q
 ```
 
 For changes to the interface:
