@@ -17,8 +17,8 @@ fixes. Older builds are not patched.
 
 ## Reporting a Vulnerability
 
-Please email security reports to `security@signalclaw.example` (or open
-a GitHub private vulnerability report on this repository). Include:
+Please use GitHub's [private report form](https://github.com/Sanjays2402/signalclaw/security/advisories/new).
+Include:
 
 - A clear description of the issue and impact.
 - A minimal reproduction (curl, code, or steps).
