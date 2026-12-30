@@ -5,6 +5,7 @@ import io
 import json
 import threading
 from pathlib import Path
+from signalclaw._store import write_snapshot
 from typing import Dict, List
 
 from .position import Trade, TradeSide, Position, apply_trades
@@ -16,14 +17,14 @@ class PortfolioStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         if not self.path.exists():
-            self.path.write_text(json.dumps({"trades": []}, indent=2))
+            write_snapshot(self.path, json.dumps({"trades": []}, indent=2))
 
     def _read_trades(self) -> List[Trade]:
-        raw = json.loads(self.path.read_text() or '{"trades":[]}')
+        raw = json.loads(self.path.read_text(encoding="utf-8"))
         return [Trade.from_dict(t) for t in raw.get("trades", [])]
 
     def _write_trades(self, trades: List[Trade]) -> None:
-        self.path.write_text(
+        write_snapshot(self.path,
             json.dumps({"trades": [t.to_dict() for t in trades]}, indent=2, sort_keys=True)
         )
 
