@@ -4342,7 +4342,6 @@ def create_app() -> FastAPI:
     # -------------------------------------------------------------------
     # SSO (OIDC) -- admin config + browser-driven login flow
     # -------------------------------------------------------------------
-    from fastapi import Request as _Req
     from fastapi.responses import RedirectResponse as _Redir, JSONResponse as _Json
     from ..audit.log import AuditEvent as _AE, _hash_key as _hk, _utc_now_iso as _now_iso
     from ..api_keys import StoredKey  # noqa: F401  (type only, not used)
@@ -4414,7 +4413,7 @@ def create_app() -> FastAPI:
         return _Redir(url, status_code=302)
 
     @app.get("/auth/sso/callback")
-    def sso_callback(request: _Req, code: str | None = None, state: str | None = None, error: str | None = None):
+    def sso_callback(request: Request, code: str | None = None, state: str | None = None, error: str | None = None):
         cfg = oidc_store.get()
         if not cfg.enabled:
             raise HTTPException(404, "sso not configured")
