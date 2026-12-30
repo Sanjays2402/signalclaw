@@ -83,12 +83,13 @@ class DeadLetterQueue:
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         if not self.path.exists():
             write_snapshot(self.path, json.dumps({"items": []}, indent=2))
 
     def _read(self) -> List[DeadLetter]:
-        raw = json.loads(self.path.read_text(encoding="utf-8"))
+        with self._lock:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
         return [DeadLetter.from_dict(x) for x in raw.get("items", [])]
 
     def _write(self, items: List[DeadLetter]) -> None:

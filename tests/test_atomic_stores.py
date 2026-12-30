@@ -31,3 +31,40 @@ def test_interrupted_replace_preserves_previous_contents(tmp_path, monkeypatch, 
     path.write_text("")
     with pytest.raises(json.JSONDecodeError):
         getattr(obj, read)()
+
+
+@pytest.mark.parametrize("store, read", [
+    (PortfolioStore, "trades"),
+    (AlertStore, "list"),
+    (DeadLetterQueue, "list"),
+])
+def test_reader_waits_for_replace(tmp_path, monkeypatch, store, read):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    obj = store(tmp_path / "store.json")
+    replacing, release, started = Event(), Event(), Event()
+    replace = os.replace
+
+    def pause(src, dst):
+        replacing.set()
+        assert release.wait(5)
+        replace(src, dst)
+
+    def reader():
+        started.set()
+        return getattr(obj, read)()
+
+    monkeypatch.setattr(os, "replace", pause)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        writer = pool.submit(obj.clear)
+        try:
+            assert replacing.wait(5)
+            result = pool.submit(reader)
+            assert started.wait(5)
+            with pytest.raises(TimeoutError):
+                result.result(timeout=0.1)
+        finally:
+            release.set()
+        writer.result(timeout=5)
+        assert result.result(timeout=5) == []
