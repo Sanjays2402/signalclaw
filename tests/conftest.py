@@ -19,11 +19,14 @@ os.environ.setdefault("SIGNALCLAW_WEBHOOK_ALLOW_PRIVATE", "1")
 def isolated_settings(request, monkeypatch, tmp_path):
     """Modules can declare TEST_API_KEY and TEST_API_KEYS without changing the environment."""
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    # Ordinary API tests should not leave a daemon thread running per app.
+    # The retention tests set their own configuration.
+    monkeypatch.setenv("SIGNALCLAW_AUDIT_RETENTION_DAYS", "0")
     monkeypatch.setenv("SIGNALCLAW_API_KEY", getattr(request.module, "TEST_API_KEY", "test-key"))
     keys = getattr(request.module, "TEST_API_KEYS", [])
     monkeypatch.setenv("SIGNALCLAW_API_KEYS_JSON", json.dumps(keys))
 
-    from signalclaw import network_policy
+    from signalclaw import cors_policy, network_policy
     from signalclaw.api import rate_limit
     from signalclaw.config import get_settings
     from signalclaw.quotas import reset_quota_store
@@ -32,6 +35,7 @@ def isolated_settings(request, monkeypatch, tmp_path):
         get_settings.cache_clear()
         rate_limit.reset_registry()
         rate_limit.set_user_key_store(None)
+        cors_policy.reset_store_for_tests()
         network_policy.reset_store()
         reset_quota_store()
 
