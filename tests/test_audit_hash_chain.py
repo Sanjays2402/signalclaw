@@ -11,7 +11,6 @@ These tests prove two properties procurement reviewers ask about:
 from __future__ import annotations
 
 import json
-import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,7 +18,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 # Deterministic API keys for admin access.
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
 
 _KEYS_JSON = json.dumps([
     {"key": "admin-key", "scopes": ["read", "trade", "admin"], "label": "ops"},

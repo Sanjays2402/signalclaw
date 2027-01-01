@@ -6,12 +6,9 @@ RFC 6761 ``*.test`` names keep working. This file flips the guard
 back on for the duration of each test to exercise the real policy.
 """
 from __future__ import annotations
-import os
 import pytest
 from fastapi.testclient import TestClient
 
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-from signalclaw.api import app
 from signalclaw.webhooks import _default_http
 from signalclaw.webhooks.destination import (
     DestinationPolicy,
@@ -96,7 +93,7 @@ def test_allowlist_accepts_listed_host(public_only):
     assert ok, reason
 
 
-def test_api_post_webhooks_rejects_loopback(strict_guard):
+def test_api_post_webhooks_rejects_loopback(app, strict_guard):
     c = TestClient(app)
     r = c.post("/webhooks", headers=HEAD,
                json={"url": "http://127.0.0.1:9000/hook"})
@@ -104,14 +101,14 @@ def test_api_post_webhooks_rejects_loopback(strict_guard):
     assert "non-public" in r.text
 
 
-def test_api_post_webhooks_rejects_metadata_ip(strict_guard):
+def test_api_post_webhooks_rejects_metadata_ip(app, strict_guard):
     c = TestClient(app)
     r = c.post("/webhooks", headers=HEAD,
                json={"url": "http://169.254.169.254/latest/meta-data/"})
     assert r.status_code == 400
 
 
-def test_api_post_webhooks_rejects_credentialed_url(strict_guard):
+def test_api_post_webhooks_rejects_credentialed_url(app, strict_guard):
     c = TestClient(app)
     r = c.post("/webhooks", headers=HEAD,
                json={"url": "https://user:pass@example.com/hook"})

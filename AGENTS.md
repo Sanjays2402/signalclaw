@@ -10,14 +10,13 @@ You need Python 3.11 or newer, and Node 22 for the interface.
 
 ```bash
 pip install -e .
-pytest -q tests/test_portfolio.py   # one file at a time
+pytest -q
 ```
 
-Many test files set their own keys when they load, so running them all together gives false "invalid api key" errors. This runs every file on its own, as CI does (in bash):
-
-```bash
-printf '%s\n' tests/test_*.py | xargs -P 4 -n 1 pytest -q
-```
+API tests can request the `app` fixture for a fresh app backed by `tmp_path`.
+Define `TEST_API_KEY` or `TEST_API_KEYS` in the test module for custom credentials.
+Use `monkeypatch` for overrides and call `create_app()` after setting them.
+Changing the environment at import time affects other test files during collection.
 
 For changes to the interface:
 

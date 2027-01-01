@@ -1,27 +1,16 @@
 from __future__ import annotations
-import os
-import tempfile
 from fastapi.testclient import TestClient
 
-_TMP = tempfile.mkdtemp(prefix="sc_sessions_test_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-import json as _json
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = _json.dumps([
+TEST_API_KEYS = [
     {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
     {"key": "reader-test-key", "scopes": ["read"], "label": "reader"},
-])
-
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
+]
 
 ADMIN = {"x-api-key": "admin-test-key"}
 READER = {"x-api-key": "reader-test-key"}
 
 
-def test_sessions_tracked_listed_and_revoked():
+def test_sessions_tracked_listed_and_revoked(app):
     c = TestClient(app)
 
     # Drive a few authenticated reads from two different keys with
@@ -74,7 +63,7 @@ def test_sessions_tracked_listed_and_revoked():
     assert r.status_code == 200, r.text
 
 
-def test_revoke_missing_session_returns_404():
+def test_revoke_missing_session_returns_404(app):
     c = TestClient(app)
     r = c.delete("/admin/sessions/does-not-exist",
                  headers={**ADMIN, "user-agent": "ci-admin/1.0"})

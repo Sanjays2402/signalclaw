@@ -7,36 +7,27 @@ Proves three things procurement reviewers actually ask about:
 3. A stale (replayed) code is rejected, and a fresh code is accepted.
 """
 from __future__ import annotations
-import json
-import os
-import tempfile
 import time
 
 from fastapi.testclient import TestClient
 
-_TMP = tempfile.mkdtemp(prefix="sc_mfa_test_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "mfa-test-key")
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = json.dumps([
-    {"key": "mfa-admin-key", "scopes": ["read", "trade", "admin"], "label": "ci"}
-])
+from signalclaw.mfa import generate_code
 
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-reset_registry()
-
-from signalclaw.api.app import app  # noqa: E402
-from signalclaw.mfa import generate_code  # noqa: E402
+TEST_API_KEY = "mfa-test-key"
+TEST_API_KEYS = [
+    {"key": "mfa-admin-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
+]
 
 ADMIN = {"x-api-key": "mfa-admin-key"}
 
 
-def test_admin_works_before_enrollment():
+def test_admin_works_before_enrollment(app):
     c = TestClient(app)
     r = c.get("/audit", headers=ADMIN)
     assert r.status_code == 200, r.text
 
 
-def test_mfa_enroll_and_gate_admin_routes():
+def test_mfa_enroll_and_gate_admin_routes(app):
     c = TestClient(app)
 
     # status starts unenrolled
@@ -81,7 +72,7 @@ def test_mfa_enroll_and_gate_admin_routes():
     assert r.status_code == 401, r.text
 
 
-def test_non_admin_routes_unaffected():
+def test_non_admin_routes_unaffected(app):
     c = TestClient(app)
     # health doesn't even need a key
     assert c.get("/healthz").status_code == 200

@@ -6,26 +6,15 @@ immediate-cutover, expired-grace rejection, and audit/auth wiring.
 """
 from __future__ import annotations
 
-import json as _json
-import os
-import tempfile
 import time
-from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-_TMP = tempfile.mkdtemp(prefix="sc_rotate_test_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = _json.dumps([
-    {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"}
-])
+from signalclaw.api_keys import ApiKeyStore
 
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
-from signalclaw.api_keys import ApiKeyStore  # noqa: E402
+TEST_API_KEYS = [
+    {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
+]
 
 ADMIN = {"x-api-key": "admin-test-key"}
 
@@ -39,7 +28,7 @@ def _make_key(c: TestClient, label: str = "rotate-test") -> tuple[str, str]:
     return body["id"], body["secret"]
 
 
-def test_rotate_immediate_invalidates_old_secret():
+def test_rotate_immediate_invalidates_old_secret(app):
     c = TestClient(app)
     key_id, old = _make_key(c, "immediate")
 
@@ -62,7 +51,7 @@ def test_rotate_immediate_invalidates_old_secret():
     assert c.get("/watchlist", headers={"x-api-key": old}).status_code == 401
 
 
-def test_rotate_with_grace_keeps_old_secret_temporarily():
+def test_rotate_with_grace_keeps_old_secret_temporarily(app):
     c = TestClient(app)
     key_id, old = _make_key(c, "graceful")
 
@@ -82,7 +71,7 @@ def test_rotate_with_grace_keeps_old_secret_temporarily():
     assert c.get("/watchlist", headers={"x-api-key": new}).status_code == 200
 
 
-def test_rotate_rejects_bad_grace_and_missing_key():
+def test_rotate_rejects_bad_grace_and_missing_key(app):
     c = TestClient(app)
     key_id, _ = _make_key(c, "validate")
 
@@ -99,7 +88,7 @@ def test_rotate_rejects_bad_grace_and_missing_key():
     assert r.status_code == 404
 
 
-def test_rotate_requires_admin_scope():
+def test_rotate_requires_admin_scope(app):
     c = TestClient(app)
     key_id, _ = _make_key(c, "rbac")
 
@@ -110,8 +99,8 @@ def test_rotate_requires_admin_scope():
     assert r.status_code in (401, 403)
 
 
-def test_store_rotate_unit_preserves_scopes_and_id():
-    store = ApiKeyStore(Path(_TMP) / "rotate-unit.json")
+def test_store_rotate_unit_preserves_scopes_and_id(tmp_path):
+    store = ApiKeyStore(tmp_path / "rotate-unit.json")
     rec, secret = store.create("u", scopes=["read", "trade"])
     out = store.rotate(rec.id, grace_seconds=0)
     assert out is not None
@@ -123,7 +112,7 @@ def test_store_rotate_unit_preserves_scopes_and_id():
     assert store.lookup(new_secret) is not None
 
 
-def test_healthz_and_readyz_aliases():
+def test_healthz_and_readyz_aliases(app):
     c = TestClient(app)
     assert c.get("/healthz").status_code == 200
     assert c.get("/readyz").status_code == 200

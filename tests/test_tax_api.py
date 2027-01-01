@@ -1,9 +1,5 @@
 from __future__ import annotations
-import os
 from fastapi.testclient import TestClient
-
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-from signalclaw.api import app
 
 HEAD = {"x-api-key": "test-key"}
 
@@ -17,7 +13,7 @@ def _add(c, **kw):
     return r.json()["id"]
 
 
-def test_tax_endpoint_fifo_vs_lifo():
+def test_tax_endpoint_fifo_vs_lifo(app):
     c = TestClient(app)
     _add(c, side="buy", quantity=10, price=100, date="2024-01-01")
     _add(c, side="buy", quantity=10, price=120, date="2024-02-01")
@@ -40,12 +36,12 @@ def test_tax_endpoint_fifo_vs_lifo():
         c.delete(f"/portfolio/trades/{t['id']}", headers=HEAD)
 
 
-def test_tax_endpoint_rejects_unknown_method():
+def test_tax_endpoint_rejects_unknown_method(app):
     c = TestClient(app)
     r = c.get("/portfolio/tax?method=bogus", headers=HEAD)
     assert r.status_code == 400
 
 
-def test_tax_endpoint_requires_key():
+def test_tax_endpoint_requires_key(app):
     c = TestClient(app)
     assert c.get("/portfolio/tax").status_code in (401, 403)

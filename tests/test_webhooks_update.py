@@ -19,43 +19,18 @@ delete + recreate would discard. These tests cover:
   is rejected with 422.
 """
 from __future__ import annotations
-import os
-import tempfile
-import json as _json
 
 from fastapi.testclient import TestClient
 
-_TMP = tempfile.mkdtemp(prefix="sc_webhook_update_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-up-default")
-_existing_keys = []
-try:
-    _existing_keys = _json.loads(os.environ.get("SIGNALCLAW_API_KEYS_JSON", "[]"))
-except Exception:
-    _existing_keys = []
-_existing_labels = {k.get("key") for k in _existing_keys}
-for _k in [
+TEST_API_KEY = "test-up-default"
+TEST_API_KEYS = [
     {"key": "up-admin-key", "scopes": ["read", "trade", "admin"], "label": "up-admin"},
-]:
-    if _k["key"] not in _existing_labels:
-        _existing_keys.append(_k)
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = _json.dumps(_existing_keys)
+]
 
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
-from signalclaw.api.rate_limit import get_registry as _get_registry  # noqa: E402
-
-_admin_key = next(
-    (k for k, rec in _get_registry()._keys.items()  # type: ignore[attr-defined]
-     if "admin" in rec.scopes and k == "up-admin-key"),
-    "up-admin-key",
-)
-ADMIN = {"x-api-key": _admin_key}
+ADMIN = {"x-api-key": "up-admin-key"}
 
 
-def _mint(label: str) -> str:
+def _mint(app, label: str) -> str:
     c = TestClient(app)
     r = c.post("/admin/keys", headers=ADMIN, json={
         "label": label, "scopes": ["read", "trade"], "role": "member",
@@ -74,9 +49,9 @@ def _add(c: TestClient, key: str, url: str = "https://up.example.test/hook") -> 
     return r.json()["id"]
 
 
-def test_owner_can_patch_url_events_tickers_and_enabled():
+def test_owner_can_patch_url_events_tickers_and_enabled(app):
     c = TestClient(app)
-    alice = _mint("up-alice-1")
+    alice = _mint(app, "up-alice-1")
     sub_id = _add(c, alice)
 
     r = c.patch(f"/webhooks/{sub_id}", headers={"x-api-key": alice}, json={
@@ -99,10 +74,10 @@ def test_owner_can_patch_url_events_tickers_and_enabled():
     assert row["enabled"] is False
 
 
-def test_cross_tenant_patch_returns_404_not_403_and_admin_can_patch():
+def test_cross_tenant_patch_returns_404_not_403_and_admin_can_patch(app):
     c = TestClient(app)
-    alice = _mint("up-alice-2")
-    bob = _mint("up-bob-2")
+    alice = _mint(app, "up-alice-2")
+    bob = _mint(app, "up-bob-2")
     sub_id = _add(c, alice, url="https://alice.example.test/hook")
 
     # Bob is a sibling tenant: must see 404, not 403, so Alice's
@@ -125,9 +100,9 @@ def test_cross_tenant_patch_returns_404_not_403_and_admin_can_patch():
     assert r.json()["enabled"] is False
 
 
-def test_patch_rejects_ssrf_url_and_leaves_row_untouched():
+def test_patch_rejects_ssrf_url_and_leaves_row_untouched(app):
     c = TestClient(app)
-    alice = _mint("up-alice-3")
+    alice = _mint(app, "up-alice-3")
     sub_id = _add(c, alice, url="https://safe.example.test/hook")
 
     r = c.patch(f"/webhooks/{sub_id}", headers={"x-api-key": alice}, json={
@@ -141,9 +116,9 @@ def test_patch_rejects_ssrf_url_and_leaves_row_untouched():
         "SSRF-blocked patch must not mutate the subscription"
 
 
-def test_reenable_clears_circuit_breaker_auto_disable():
+def test_reenable_clears_circuit_breaker_auto_disable(app):
     c = TestClient(app)
-    alice = _mint("up-alice-4")
+    alice = _mint(app, "up-alice-4")
     sub_id = _add(c, alice)
 
     # Force the subscription into auto-disabled state via the
@@ -168,9 +143,9 @@ def test_reenable_clears_circuit_breaker_auto_disable():
     assert out["consecutive_failures"] == 0
 
 
-def test_patch_rejects_unknown_events_and_empty_events():
+def test_patch_rejects_unknown_events_and_empty_events(app):
     c = TestClient(app)
-    alice = _mint("up-alice-5")
+    alice = _mint(app, "up-alice-5")
     sub_id = _add(c, alice)
 
     r = c.patch(f"/webhooks/{sub_id}", headers={"x-api-key": alice}, json={

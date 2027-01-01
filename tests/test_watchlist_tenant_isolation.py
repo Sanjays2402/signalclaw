@@ -19,29 +19,18 @@ app and prove:
   ``GET /admin/watchlists``.
 """
 from __future__ import annotations
-import os
-import tempfile
-import json as _json
 
 from fastapi.testclient import TestClient
 
-_TMP = tempfile.mkdtemp(prefix="sc_wl_iso_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-wl-iso-default")
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = _json.dumps([
-    {"key": "wl-iso-admin-key", "scopes": ["read", "trade", "admin"],
-     "label": "wl-iso-admin"},
-])
-
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
+TEST_API_KEY = "test-wl-iso-default"
+TEST_API_KEYS = [
+    {"key": "wl-iso-admin-key", "scopes": ["read", "trade", "admin"], "label": "wl-iso-admin"},
+]
 
 ADMIN = {"x-api-key": "wl-iso-admin-key"}
 
 
-def _mint(label: str, role: str = "member") -> str:
+def _mint(app, label: str, role: str = "member") -> str:
     c = TestClient(app)
     r = c.post("/admin/keys", headers=ADMIN, json={
         "label": label, "scopes": ["read", "trade"], "role": role,
@@ -50,10 +39,10 @@ def _mint(label: str, role: str = "member") -> str:
     return r.json()["secret"]
 
 
-def test_watchlist_add_is_invisible_to_other_user_keys():
+def test_watchlist_add_is_invisible_to_other_user_keys(app):
     c = TestClient(app)
-    alice = _mint("wl-alice")
-    bob = _mint("wl-bob")
+    alice = _mint(app, "wl-alice")
+    bob = _mint(app, "wl-bob")
 
     # Alice adds an unusual ticker so we can't confuse it with the seed list.
     r = c.post("/watchlist", headers={"x-api-key": alice},
@@ -77,10 +66,10 @@ def test_watchlist_add_is_invisible_to_other_user_keys():
     assert "ZZZALICE" in r.json()["tickers"]
 
 
-def test_remove_does_not_cross_tenants():
+def test_remove_does_not_cross_tenants(app):
     c = TestClient(app)
-    alice = _mint("wl-alice2")
-    bob = _mint("wl-bob2")
+    alice = _mint(app, "wl-alice2")
+    bob = _mint(app, "wl-bob2")
 
     c.post("/watchlist", headers={"x-api-key": alice},
            json={"ticker": "ZZZCROSS"})
@@ -96,10 +85,10 @@ def test_remove_does_not_cross_tenants():
         "cross-tenant delete must not affect Alice's watchlist")
 
 
-def test_admin_aggregate_view_lists_every_tenant():
+def test_admin_aggregate_view_lists_every_tenant(app):
     c = TestClient(app)
-    alice = _mint("wl-alice3")
-    bob = _mint("wl-bob3")
+    alice = _mint(app, "wl-alice3")
+    bob = _mint(app, "wl-bob3")
     c.post("/watchlist", headers={"x-api-key": alice},
            json={"ticker": "ZZZADMIN1"})
     c.post("/watchlist", headers={"x-api-key": bob},

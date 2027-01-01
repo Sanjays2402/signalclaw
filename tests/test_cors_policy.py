@@ -7,16 +7,7 @@ origin is silently dropped (no ACAO header at all).
 """
 from __future__ import annotations
 
-import os
-import tempfile
-
 import pytest
-
-import json as _json
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-os.environ.setdefault("SIGNALCLAW_API_KEYS_JSON", _json.dumps([
-    {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"}
-]))
 
 from fastapi.testclient import TestClient
 
@@ -27,6 +18,10 @@ from signalclaw.cors_policy import (
     normalise_origin,
     normalise_origins,
 )
+
+TEST_API_KEYS = [
+    {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
+]
 
 
 @pytest.fixture(autouse=True)

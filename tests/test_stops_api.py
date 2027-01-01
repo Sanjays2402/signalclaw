@@ -1,19 +1,15 @@
 from __future__ import annotations
-import os
 from fastapi.testclient import TestClient
-
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-from signalclaw.api import app
 
 HEAD = {"x-api-key": "test-key"}
 
 
-def test_stops_requires_key():
+def test_stops_requires_key(app):
     c = TestClient(app)
     assert c.get("/stops").status_code in (401, 403)
 
 
-def test_stops_crud():
+def test_stops_crud(app):
     c = TestClient(app)
     r = c.post("/stops", headers=HEAD, json={
         "ticker": "MSFT", "kind": "stop_loss", "value": 300.0, "note": "t",
@@ -27,7 +23,7 @@ def test_stops_crud():
     assert c.delete(f"/stops/{rid}", headers=HEAD).status_code == 404
 
 
-def test_stops_validation_trailing_fraction():
+def test_stops_validation_trailing_fraction(app):
     c = TestClient(app)
     r = c.post("/stops", headers=HEAD, json={
         "ticker": "MSFT", "kind": "trailing", "value": 5.0,
@@ -35,7 +31,7 @@ def test_stops_validation_trailing_fraction():
     assert r.status_code == 400
 
 
-def test_stops_validation_negative_price():
+def test_stops_validation_negative_price(app):
     c = TestClient(app)
     r = c.post("/stops", headers=HEAD, json={
         "ticker": "MSFT", "kind": "stop_loss", "value": -1.0,
@@ -43,7 +39,7 @@ def test_stops_validation_negative_price():
     assert r.status_code == 400
 
 
-def test_stops_validation_bad_kind():
+def test_stops_validation_bad_kind(app):
     c = TestClient(app)
     r = c.post("/stops", headers=HEAD, json={
         "ticker": "MSFT", "kind": "garbage", "value": 1.0,
@@ -51,7 +47,7 @@ def test_stops_validation_bad_kind():
     assert r.status_code == 400
 
 
-def test_stops_check_endpoint_structure():
+def test_stops_check_endpoint_structure(app):
     c = TestClient(app)
     r = c.post("/stops/check", headers=HEAD)
     assert r.status_code == 200

@@ -1,14 +1,10 @@
 from __future__ import annotations
-import os
 from fastapi.testclient import TestClient
-
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-from signalclaw.api import app
 
 HEAD = {"x-api-key": "test-key"}
 
 
-def test_webhook_crud():
+def test_webhook_crud(app):
     c = TestClient(app)
     r = c.post("/webhooks", headers=HEAD, json={
         "url": "https://example.test/hook",
@@ -29,13 +25,13 @@ def test_webhook_crud():
     assert r.status_code == 404
 
 
-def test_webhook_rejects_bad_url():
+def test_webhook_rejects_bad_url(app):
     c = TestClient(app)
     r = c.post("/webhooks", headers=HEAD, json={"url": "ftp://nope"})
     assert r.status_code == 400
 
 
-def test_webhook_rejects_unknown_event():
+def test_webhook_rejects_unknown_event(app):
     c = TestClient(app)
     r = c.post("/webhooks", headers=HEAD, json={
         "url": "https://example.test/hook", "events": ["frobnicate"],
@@ -43,12 +39,12 @@ def test_webhook_rejects_unknown_event():
     assert r.status_code == 400
 
 
-def test_webhook_requires_key():
+def test_webhook_requires_key(app):
     c = TestClient(app)
     assert c.get("/webhooks").status_code in (401, 403)
 
 
-def test_webhook_fire_latest_404_when_empty():
+def test_webhook_fire_latest_404_when_empty(app):
     c = TestClient(app)
     # archive may or may not contain reports depending on test order;
     # if there are reports it's a 200; either way the route must exist.
@@ -56,25 +52,25 @@ def test_webhook_fire_latest_404_when_empty():
     assert r.status_code in (200, 404)
 
 
-def test_webhook_deliveries_endpoint():
+def test_webhook_deliveries_endpoint(app):
     c = TestClient(app)
     r = c.get("/webhooks/deliveries", headers=HEAD)
     assert r.status_code == 200, r.text
     assert "deliveries" in r.json()
 
 
-def test_webhook_deliveries_rejects_bad_status():
+def test_webhook_deliveries_rejects_bad_status(app):
     c = TestClient(app)
     r = c.get("/webhooks/deliveries?status=bogus", headers=HEAD)
     assert r.status_code == 400
 
 
-def test_webhook_replay_missing_attempt_404():
+def test_webhook_replay_missing_attempt_404(app):
     c = TestClient(app)
     r = c.post("/webhooks/deliveries/nope/replay", headers=HEAD)
     assert r.status_code == 404
 
 
-def test_webhook_deliveries_requires_key():
+def test_webhook_deliveries_requires_key(app):
     c = TestClient(app)
     assert c.get("/webhooks/deliveries").status_code in (401, 403)

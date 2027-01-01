@@ -15,31 +15,20 @@ Covers:
 """
 from __future__ import annotations
 
-import json as _json
-import os
-import tempfile
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
-_TMP = tempfile.mkdtemp(prefix="sc_keys_expwarn_test_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = _json.dumps(
-    [{"key": "admin-expwarn-key", "scopes": ["read", "trade", "admin"], "label": "ci"}]
-)
-
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
-from signalclaw.api_keys import (  # noqa: E402
+from signalclaw.api_keys import (
     StoredKey,
     expiry_bucket,
     is_expiring_soon,
     seconds_until_expiry,
 )
+
+TEST_API_KEYS = [
+    {"key": "admin-expwarn-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
+]
 
 ADMIN = {"x-api-key": "admin-expwarn-key"}
 
@@ -107,7 +96,7 @@ def _mint(client: TestClient, label: str, *, expires_in: int | None,
     return j["id"], j["secret"]
 
 
-def test_admin_keys_expiring_route_and_rbac() -> None:
+def test_admin_keys_expiring_route_and_rbac(app) -> None:
     client = TestClient(app)
 
     # Mint three keys: 12h, 10d, 200d, plus one with no expiry.
@@ -153,7 +142,7 @@ def test_admin_keys_expiring_route_and_rbac() -> None:
     assert r.status_code in (401, 403)
 
 
-def test_middleware_attaches_warning_headers() -> None:
+def test_middleware_attaches_warning_headers(app) -> None:
     client = TestClient(app)
 
     # Key expiring in ~6 hours: should trigger the warning headers on

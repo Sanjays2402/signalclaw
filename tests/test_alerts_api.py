@@ -1,14 +1,10 @@
 from __future__ import annotations
-import os
 from fastapi.testclient import TestClient
-
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-from signalclaw.api import app
 
 HEAD = {"x-api-key": "test-key"}
 
 
-def test_alerts_api_crud_and_check():
+def test_alerts_api_crud_and_check(app):
     c = TestClient(app)
     # initial empty
     r = c.get("/alerts", headers=HEAD)
@@ -37,7 +33,7 @@ def test_alerts_api_crud_and_check():
     assert r.status_code == 404
 
 
-def test_alerts_api_rejects_bad_condition():
+def test_alerts_api_rejects_bad_condition(app):
     c = TestClient(app)
     r = c.post("/alerts", headers=HEAD, json={
         "ticker": "X", "condition": "garbage", "value": 1,
@@ -45,7 +41,7 @@ def test_alerts_api_rejects_bad_condition():
     assert r.status_code == 400
 
 
-def test_alerts_api_requires_key():
+def test_alerts_api_requires_key(app):
     c = TestClient(app)
     r = c.get("/alerts")
     assert r.status_code in (401, 403)

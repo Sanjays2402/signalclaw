@@ -8,26 +8,14 @@ reflector so an enterprise scanner has a stable surface.
 """
 from __future__ import annotations
 
-import json as _json
-import os
-import tempfile
-
 import pytest
 from fastapi.testclient import TestClient
 
-# Isolate state per test session (same pattern as test_ip_allowlist).
-_TMP = tempfile.mkdtemp(prefix="sc_sec_headers_test_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = _json.dumps([
-    {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"}
-])
+from signalclaw.api.security_headers import build_header_policy
 
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-reset_registry()
-
-from signalclaw.api.security_headers import build_header_policy  # noqa: E402
-from signalclaw.api import app as _api_app  # noqa: E402
+TEST_API_KEYS = [
+    {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
+]
 
 ADMIN = {"x-api-key": "admin-test-key"}
 
@@ -44,8 +32,8 @@ REQUIRED_HEADERS = [
 
 
 @pytest.fixture()
-def client():
-    return TestClient(_api_app)
+def client(app):
+    return TestClient(app)
 
 
 def _assert_baseline(headers):

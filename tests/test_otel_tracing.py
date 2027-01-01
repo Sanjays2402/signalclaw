@@ -8,8 +8,6 @@ middleware.
 """
 from __future__ import annotations
 
-import os
-
 import pytest
 import structlog
 from fastapi.testclient import TestClient
@@ -19,8 +17,6 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
 )
-
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
 
 from signalclaw.utils import otel as otel_mod  # noqa: E402
 from signalclaw.utils.otel import init_tracing, instrument_httpx  # noqa: E402

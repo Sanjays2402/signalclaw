@@ -3,8 +3,6 @@ import numpy as np
 import pandas as pd
 from fastapi.testclient import TestClient
 
-import os
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
 import sys
 import importlib
 importlib.import_module("signalclaw.api.app")

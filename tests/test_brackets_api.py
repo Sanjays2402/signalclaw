@@ -1,12 +1,9 @@
 """API tests for bracket order plans."""
 from __future__ import annotations
 
-import os
 import pytest
 from fastapi.testclient import TestClient
 
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-from signalclaw.api import app as _fastapi_app
 from signalclaw.config import get_settings
 
 HEAD = {"x-api-key": "test-key"}
@@ -23,12 +20,8 @@ def _reset_brackets():
         p.unlink()
 
 
-def _client():
-    return TestClient(_fastapi_app)
-
-
-def test_create_list_get_remove():
-    c = _client()
+def test_create_list_get_remove(app):
+    c = TestClient(app)
     r = c.post("/brackets", headers=HEAD, json={
         "ticker": "aapl", "side": "long",
         "entry": 100, "stop": 95, "target": 110, "shares": 10,
@@ -52,8 +45,8 @@ def test_create_list_get_remove():
     assert c.get(f"/brackets/{pid}", headers=HEAD).status_code == 404
 
 
-def test_geometry_validation():
-    c = _client()
+def test_geometry_validation(app):
+    c = TestClient(app)
     r = c.post("/brackets", headers=HEAD, json={
         "ticker": "AAPL", "side": "long", "entry": 100, "stop": 105,
         "target": 110, "shares": 1,
@@ -61,8 +54,8 @@ def test_geometry_validation():
     assert r.status_code == 400
 
 
-def test_fill_close_lifecycle():
-    c = _client()
+def test_fill_close_lifecycle(app):
+    c = TestClient(app)
     r = c.post("/brackets", headers=HEAD, json={
         "ticker": "MSFT", "side": "long",
         "entry": 400, "stop": 380, "target": 440, "shares": 5,
@@ -85,8 +78,8 @@ def test_fill_close_lifecycle():
     assert body["realized_r"] == 2.0
 
 
-def test_cancel_and_invalid_reason():
-    c = _client()
+def test_cancel_and_invalid_reason(app):
+    c = TestClient(app)
     r = c.post("/brackets", headers=HEAD, json={
         "ticker": "X", "side": "long", "entry": 10, "stop": 9, "target": 12, "shares": 1,
     })
@@ -105,8 +98,8 @@ def test_cancel_and_invalid_reason():
     assert r.status_code == 400
 
 
-def test_list_filters_and_stats():
-    c = _client()
+def test_list_filters_and_stats(app):
+    c = TestClient(app)
     for body in [
         {"ticker": "AAPL", "side": "long", "entry": 100, "stop": 95, "target": 110, "shares": 1},
         {"ticker": "MSFT", "side": "long", "entry": 200, "stop": 190, "target": 220, "shares": 1},
@@ -129,8 +122,8 @@ def test_list_filters_and_stats():
     assert stats["open"] == 2
 
 
-def test_requires_api_key():
-    c = _client()
+def test_requires_api_key(app):
+    c = TestClient(app)
     r = c.post("/brackets", json={
         "ticker": "X", "side": "long", "entry": 10, "stop": 9, "target": 12, "shares": 1,
     })

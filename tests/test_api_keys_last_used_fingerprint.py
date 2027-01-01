@@ -8,28 +8,16 @@ auth and surface them via ``/admin/keys``.
 """
 from __future__ import annotations
 
-import json as _json
-import os
-import tempfile
-
 from fastapi.testclient import TestClient
 
-_TMP = tempfile.mkdtemp(prefix="sc_lastuse_test_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = _json.dumps([
-    {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"}
-])
-
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
+TEST_API_KEYS = [
+    {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
+]
 
 ADMIN = {"x-api-key": "admin-test-key"}
 
 
-def test_last_used_ip_and_user_agent_are_persisted():
+def test_last_used_ip_and_user_agent_are_persisted(app):
     c = TestClient(app)
     # Mint a fresh read key so we are not racing other test rows.
     r = c.post("/admin/keys", headers=ADMIN, json={
@@ -58,7 +46,7 @@ def test_last_used_ip_and_user_agent_are_persisted():
     assert row["last_used_at"], "last_used_at must advance alongside fingerprint"
 
 
-def test_user_agent_is_truncated_to_protect_store():
+def test_user_agent_is_truncated_to_protect_store(app):
     c = TestClient(app)
     r = c.post("/admin/keys", headers=ADMIN, json={
         "label": "ua-cap", "scopes": ["read"],

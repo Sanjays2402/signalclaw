@@ -1,12 +1,10 @@
 """API tests for drawdown guard endpoints."""
 from __future__ import annotations
-import os
 
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
 HEAD = {"x-api-key": "test-key"}
 
 

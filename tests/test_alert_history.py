@@ -1,8 +1,5 @@
 from __future__ import annotations
-import os
 from pathlib import Path
-
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
 
 from signalclaw.alerts import AlertEventStore
 from signalclaw.alerts.rules import AlertHit
@@ -50,10 +47,9 @@ def test_alert_event_store_clear(tmp_path: Path):
     assert store.count() == 0
 
 
-def test_alerts_history_endpoint_schema_and_auth():
+def test_alerts_history_endpoint_schema_and_auth(app):
     """End-to-end: endpoint is mounted, requires api key, returns schema."""
     from fastapi.testclient import TestClient
-    from signalclaw.api import app
 
     c = TestClient(app)
     # Auth required

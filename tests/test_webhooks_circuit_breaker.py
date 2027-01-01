@@ -16,52 +16,24 @@ auto-disabled instead of being hammered indefinitely. These tests cover:
   leaked across tenants), and that an admin-role key can.
 """
 from __future__ import annotations
-import os
-import tempfile
-import json as _json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-_TMP = tempfile.mkdtemp(prefix="sc_webhook_cb_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-cb-default")
-# Register both this suite's admin key and the tenant-isolation suite's
-# admin key so the two test modules can run in either order in a single
-# pytest session (env vars are read once at import time by the app).
-_existing_keys = []
-try:
-    _existing_keys = _json.loads(os.environ.get("SIGNALCLAW_API_KEYS_JSON", "[]"))
-except Exception:
-    _existing_keys = []
-_existing_labels = {k.get("key") for k in _existing_keys}
-for _k in [
-    {"key": "cb-admin-key", "scopes": ["read", "trade", "admin"], "label": "cb-admin"},
-    {"key": "iso-admin-key", "scopes": ["read", "trade", "admin"], "label": "iso-admin"},
-]:
-    if _k["key"] not in _existing_labels:
-        _existing_keys.append(_k)
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = _json.dumps(_existing_keys)
-
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
-from signalclaw.webhooks import (  # noqa: E402
+from signalclaw.webhooks import (
     WebhookStore, WebhookSubscription, PickEvent, deliver_events,
     AUTO_DISABLE_FAILURE_THRESHOLD, _apply_outcome,
 )
 
-from signalclaw.api.rate_limit import get_registry as _get_registry  # noqa: E402
-_admin_key = next(
-    (k for k, rec in _get_registry()._keys.items()  # type: ignore[attr-defined]
-     if "admin" in rec.scopes and k in ("cb-admin-key", "iso-admin-key")),
-    "cb-admin-key",
-)
-ADMIN = {"x-api-key": _admin_key}
+TEST_API_KEY = "test-cb-default"
+TEST_API_KEYS = [
+    {"key": "cb-admin-key", "scopes": ["read", "trade", "admin"], "label": "cb-admin"},
+]
+
+ADMIN = {"x-api-key": "cb-admin-key"}
 
 
-def _mint(label: str, role: str = "member") -> str:
+def _mint(app, label: str, role: str = "member") -> str:
     c = TestClient(app)
     r = c.post("/admin/keys", headers=ADMIN, json={
         "label": label, "scopes": ["read", "trade"], "role": role,
@@ -125,10 +97,10 @@ def test_success_resets_counter_and_clears_auto_disable():
     assert sub.auto_disable_reason is None
 
 
-def test_reactivate_endpoint_clears_breaker_and_isolates_tenants():
+def test_reactivate_endpoint_clears_breaker_and_isolates_tenants(app):
     c = TestClient(app)
-    alice = _mint("cb-alice")
-    bob = _mint("cb-bob")
+    alice = _mint(app, "cb-alice")
+    bob = _mint(app, "cb-bob")
 
     r = c.post("/webhooks", headers={"x-api-key": alice}, json={
         "url": "https://alice.example.test/hook",
@@ -139,8 +111,7 @@ def test_reactivate_endpoint_clears_breaker_and_isolates_tenants():
 
     # Force the subscription into auto-disabled state on disk so the
     # endpoint has something to clear.
-    from signalclaw.api import app as _fast_app
-    store = _fast_app.state.webhooks_store
+    store = app.state.webhooks_store
     raw = store.get(sub_id)
     raw.enabled = False
     raw.consecutive_failures = AUTO_DISABLE_FAILURE_THRESHOLD
@@ -179,7 +150,7 @@ def test_reactivate_endpoint_clears_breaker_and_isolates_tenants():
     assert r.json()["enabled"] is True
 
 
-def test_reactivate_unknown_subscription_returns_404():
+def test_reactivate_unknown_subscription_returns_404(app):
     c = TestClient(app)
     r = c.post("/webhooks/does-not-exist/reactivate", headers=ADMIN)
     assert r.status_code == 404

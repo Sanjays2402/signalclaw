@@ -17,16 +17,12 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import json
-import os
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-from signalclaw.api import app  # noqa: E402
-from signalclaw.webhooks import (  # noqa: E402
+from signalclaw.webhooks import (
     PickEvent,
     WebhookStore,
     WebhookSubscription,
@@ -41,7 +37,7 @@ def _sign(secret: str, body: bytes) -> str:
         secret.encode(), body, hashlib.sha256).hexdigest()
 
 
-def test_rotate_secret_returns_metadata_and_persists():
+def test_rotate_secret_returns_metadata_and_persists(app):
     c = TestClient(app)
     r = c.post("/webhooks", headers=HEAD, json={
         "url": "https://example.test/hook", "secret": "initial-secret-xxxx",
@@ -67,7 +63,7 @@ def test_rotate_secret_returns_metadata_and_persists():
     c.delete(f"/webhooks/{sid}", headers=HEAD)
 
 
-def test_rotate_generates_random_secret_when_blank():
+def test_rotate_generates_random_secret_when_blank(app):
     c = TestClient(app)
     sid = c.post("/webhooks", headers=HEAD, json={
         "url": "https://example.test/hook", "secret": "original-secret-abc",
@@ -87,7 +83,7 @@ def test_rotate_generates_random_secret_when_blank():
     c.delete(f"/webhooks/{sid}", headers=HEAD)
 
 
-def test_rotate_rejects_too_short_secret():
+def test_rotate_rejects_too_short_secret(app):
     c = TestClient(app)
     sid = c.post("/webhooks", headers=HEAD, json={
         "url": "https://example.test/hook", "secret": "ok-original-secret",
@@ -144,7 +140,7 @@ def test_delivery_dual_signs_during_grace_then_drops_old(tmp_path: Path):
     assert refreshed.previous_secret_expires_at is None
 
 
-def test_rotate_secret_is_tenant_isolated(tmp_path, monkeypatch):
+def test_rotate_secret_is_tenant_isolated(app, tmp_path, monkeypatch):
     """A different user-scoped API key cannot rotate someone else's
     webhook secret. The response is 404 (not 403) so existence is not
     leaked across tenants."""

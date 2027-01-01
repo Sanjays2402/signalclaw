@@ -6,28 +6,18 @@ fails CI before a buyer notices.
 """
 from __future__ import annotations
 
-import json as _json
-import os
-import tempfile
-
 import pytest
 from fastapi.testclient import TestClient
 
 # Clean data dir + admin env key, same pattern as test_api_keys_admin.
-_TMP = tempfile.mkdtemp(prefix="sc_ipallow_test_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = _json.dumps([
-    {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"}
-])
 
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
-from signalclaw.api_keys import (  # noqa: E402
+from signalclaw.api_keys import (
     ApiKeyStore, normalise_cidrs, is_ip_allowed,
 )
+
+TEST_API_KEYS = [
+    {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
+]
 
 ADMIN = {"x-api-key": "admin-test-key"}
 
@@ -81,7 +71,7 @@ def _mint_user_key(client: TestClient, *, ip_allowlist=None):
     return out["id"], out["secret"], out
 
 
-def test_create_with_invalid_cidr_returns_400_and_no_phantom_key():
+def test_create_with_invalid_cidr_returns_400_and_no_phantom_key(app):
     c = TestClient(app)
     before = len(c.get("/admin/keys", headers=ADMIN).json()["keys"])
     r = c.post("/admin/keys", headers=ADMIN, json={
@@ -94,7 +84,7 @@ def test_create_with_invalid_cidr_returns_400_and_no_phantom_key():
     assert len(live) <= before
 
 
-def test_put_allowlist_then_enforced_on_request():
+def test_put_allowlist_then_enforced_on_request(app):
     c = TestClient(app)
     key_id, secret, _ = _mint_user_key(c)
     # No allowlist -> any client passes (TestClient peer is "testclient").
@@ -145,7 +135,7 @@ def test_put_allowlist_then_enforced_on_request():
     assert r.status_code in (200, 404)
 
 
-def test_put_allowlist_bad_cidr_returns_400():
+def test_put_allowlist_bad_cidr_returns_400(app):
     c = TestClient(app)
     key_id, _secret, _ = _mint_user_key(c)
     r = c.put(f"/admin/keys/{key_id}/ip-allowlist", headers=ADMIN,
@@ -154,7 +144,7 @@ def test_put_allowlist_bad_cidr_returns_400():
     assert "invalid CIDR" in r.json()["detail"]
 
 
-def test_put_allowlist_unknown_key_returns_404():
+def test_put_allowlist_unknown_key_returns_404(app):
     c = TestClient(app)
     r = c.put("/admin/keys/does-not-exist/ip-allowlist", headers=ADMIN,
               json={"ip_allowlist": ["10.0.0.0/8"]})

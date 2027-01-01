@@ -7,23 +7,11 @@ the prior posture in one call. Distinct from :func:`revoke`, which is
 a permanent tombstone.
 """
 from __future__ import annotations
-import json
-import os
-import tempfile
 from fastapi.testclient import TestClient
 
-# Isolated data dir so the key store starts clean.
-_TMP = tempfile.mkdtemp(prefix="sc_suspend_test_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = json.dumps([
-    {"key": "admin-suspend-key", "scopes": ["read", "trade", "admin"], "label": "ci"}
-])
-
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
+TEST_API_KEYS = [
+    {"key": "admin-suspend-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
+]
 
 ADMIN = {"x-api-key": "admin-suspend-key"}
 
@@ -37,7 +25,7 @@ def _mint_member_key(c: TestClient) -> tuple[str, str]:
     return body["id"], body["secret"]
 
 
-def test_suspend_blocks_auth_and_resume_restores():
+def test_suspend_blocks_auth_and_resume_restores(app):
     c = TestClient(app)
     key_id, secret = _mint_member_key(c)
 
@@ -89,7 +77,7 @@ def test_suspend_blocks_auth_and_resume_restores():
     assert r.status_code == 200, r.text
 
 
-def test_suspend_requires_admin_scope():
+def test_suspend_requires_admin_scope(app):
     c = TestClient(app)
     key_id, _ = _mint_member_key(c)
     # The legacy env "test-key" is not admin.
@@ -101,7 +89,7 @@ def test_suspend_requires_admin_scope():
     assert r.status_code in (401, 403)
 
 
-def test_suspend_missing_key_404():
+def test_suspend_missing_key_404(app):
     c = TestClient(app)
     r = c.post("/admin/keys/does-not-exist/suspend", headers=ADMIN, json={})
     assert r.status_code == 404
@@ -109,7 +97,7 @@ def test_suspend_missing_key_404():
     assert r.status_code == 404
 
 
-def test_suspend_validates_reason_type():
+def test_suspend_validates_reason_type(app):
     c = TestClient(app)
     key_id, _ = _mint_member_key(c)
     r = c.post(f"/admin/keys/{key_id}/suspend", headers=ADMIN,
@@ -117,7 +105,7 @@ def test_suspend_validates_reason_type():
     assert r.status_code == 400
 
 
-def test_revoked_key_cannot_be_suspended():
+def test_revoked_key_cannot_be_suspended(app):
     c = TestClient(app)
     key_id, _ = _mint_member_key(c)
     r = c.delete(f"/admin/keys/{key_id}", headers=ADMIN)

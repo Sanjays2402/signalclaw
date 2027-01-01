@@ -9,30 +9,20 @@ Covers:
 from __future__ import annotations
 
 import json as _json
-import os
-import tempfile
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-_TMP = tempfile.mkdtemp(prefix="sc_expiry_test_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = _json.dumps([
-    {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"}
-])
+from signalclaw.api_keys import ApiKeyStore, is_expired
 
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
-from signalclaw.api_keys import ApiKeyStore, is_expired  # noqa: E402
+TEST_API_KEYS = [
+    {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
+]
 
 ADMIN = {"x-api-key": "admin-test-key"}
 
 
-def test_create_with_expiry_then_force_expire_rejects():
+def test_create_with_expiry_then_force_expire_rejects(app):
     c = TestClient(app)
     # 1-hour expiry on a read-scoped key
     r = c.post("/admin/keys", headers=ADMIN, json={
@@ -50,13 +40,8 @@ def test_create_with_expiry_then_force_expire_rejects():
     # The key works while live.
     assert c.get("/watchlist", headers={"x-api-key": secret}).status_code == 200
 
-    # Force-expire by rewriting the JSON store on disk so the test is
-    # deterministic without sleeping. The store path is derived from
-    # ``signalclaw.config.settings.data_dir`` at app-init time, not from
-    # our local ``DATA_DIR`` env (other test modules set it first), so
-    # resolve it from the already-loaded settings to avoid path drift.
-    from signalclaw.config.settings import get_settings
-    store_path = get_settings().data_dir / "api_keys.json"
+    # Backdate this key in the app's store so the test never has to sleep.
+    store_path = app.state.api_key_store.path
     raw = _json.loads(store_path.read_text())
     past = (datetime.now(timezone.utc) - timedelta(hours=1)
             ).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -73,7 +58,7 @@ def test_create_with_expiry_then_force_expire_rejects():
     assert resp.status_code == 401, resp.text
 
 
-def test_set_expiry_endpoint_rejects_bad_ttl():
+def test_set_expiry_endpoint_rejects_bad_ttl(app):
     c = TestClient(app)
     r = c.post("/admin/keys", headers=ADMIN, json={
         "label": "ttl-validation", "scopes": ["read"],
@@ -99,8 +84,8 @@ def test_set_expiry_endpoint_rejects_bad_ttl():
     assert ok.json().get("expires_at") in (None, "")
 
 
-def test_is_expired_helper_fails_closed_on_garbage():
-    store = ApiKeyStore(Path(_TMP) / "scratch.json")
+def test_is_expired_helper_fails_closed_on_garbage(tmp_path):
+    store = ApiKeyStore(tmp_path / "scratch.json")
     rec, _ = store.create("scratch", scopes=["read"], expires_in_seconds=3600)
     assert is_expired(rec) is False
     rec.expires_at = "not-a-date"

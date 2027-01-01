@@ -1,27 +1,14 @@
 from __future__ import annotations
-import os
-import tempfile
 from fastapi.testclient import TestClient
 
-# Use a clean data dir so the key store starts empty.
-_TMP = tempfile.mkdtemp(prefix="sc_keys_test_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-# Give the env key admin scope so /admin/keys is reachable in tests.
-import json as _json
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = _json.dumps([
-    {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"}
-])
-
-from signalclaw.api.rate_limit import reset_registry, set_user_key_store
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
+TEST_API_KEYS = [
+    {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
+]
 
 ADMIN = {"x-api-key": "admin-test-key"}
 
 
-def test_admin_keys_lifecycle():
+def test_admin_keys_lifecycle(app):
     c = TestClient(app)
     # empty
     r = c.get("/admin/keys", headers=ADMIN)
@@ -70,14 +57,14 @@ def test_admin_keys_lifecycle():
     assert r.status_code == 404
 
 
-def test_admin_keys_requires_admin_scope():
+def test_admin_keys_requires_admin_scope(app):
     c = TestClient(app)
     # the legacy test-key is not admin; should be forbidden
     r = c.get("/admin/keys", headers={"x-api-key": "test-key"})
     assert r.status_code in (401, 403)
 
 
-def test_create_key_rejects_admin_scope_in_request():
+def test_create_key_rejects_admin_scope_in_request(app):
     c = TestClient(app)
     r = c.post("/admin/keys", headers=ADMIN, json={
         "label": "sneaky", "scopes": ["admin", "trade"],

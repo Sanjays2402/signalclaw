@@ -12,24 +12,13 @@ Proves:
 """
 from __future__ import annotations
 
-import json
-import os
-import tempfile
-
 from fastapi.testclient import TestClient
 
-_TMP = tempfile.mkdtemp(prefix="sc_scim_test_")
-os.environ["DATA_DIR"] = _TMP
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = json.dumps([
-    {"key": "admin-key", "scopes": ["read", "trade", "admin"], "label": "ci"}
-])
+from signalclaw.api_keys import ApiKeyStore
 
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
-from signalclaw.api_keys import ApiKeyStore  # noqa: E402
+TEST_API_KEYS = [
+    {"key": "admin-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
+]
 
 ADMIN = {"x-api-key": "admin-key"}
 
@@ -44,13 +33,13 @@ def _rotate_bearer(c: TestClient) -> str:
     return body["bearer"]
 
 
-def test_scim_disabled_until_bearer_minted():
+def test_scim_disabled_until_bearer_minted(app):
     c = TestClient(app)
     r = c.get("/scim/v2/Users", headers={"authorization": "Bearer anything"})
     assert r.status_code == 404, r.text
 
 
-def test_scim_provision_lifecycle_audited():
+def test_scim_provision_lifecycle_audited(app, tmp_path):
     c = TestClient(app)
     bearer = _rotate_bearer(c)
     auth = {"authorization": f"Bearer {bearer}"}
@@ -114,7 +103,7 @@ def test_scim_provision_lifecycle_audited():
     assert r.status_code in (401, 403), r.text
 
     # Confirm the store reflects the revocation
-    store = ApiKeyStore(__import__("pathlib").Path(_TMP) / "api_keys.json")
+    store = ApiKeyStore(tmp_path / "api_keys.json")
     matches = [k for k in store.list() if k.id == key_id]
     # The key row may remain (revoked flag) or be gone entirely; either
     # way the secret must be dead, which the 401 above already proved.
@@ -146,8 +135,7 @@ def test_scim_provision_lifecycle_audited():
 
     # Audit log contains the SCIM events
     from signalclaw.audit import get_audit_log
-    from pathlib import Path
-    al = get_audit_log(Path(_TMP) / "audit")
+    al = get_audit_log(tmp_path / "audit")
     events = al.tail(limit=500)
     actions = {e.get("action") for e in events}
     assert "scim.user.create" in actions
@@ -156,7 +144,7 @@ def test_scim_provision_lifecycle_audited():
     assert "scim.user.delete" in actions
 
 
-def test_scim_bearer_required_on_every_method():
+def test_scim_bearer_required_on_every_method(app):
     c = TestClient(app)
     _rotate_bearer(c)
     for method, path in [
@@ -172,7 +160,7 @@ def test_scim_bearer_required_on_every_method():
         assert r.status_code == 401, f"{method} {path} -> {r.status_code}"
 
 
-def test_scim_filter_by_username():
+def test_scim_filter_by_username(app):
     c = TestClient(app)
     bearer = _rotate_bearer(c)
     auth = {"authorization": f"Bearer {bearer}"}
@@ -197,16 +185,15 @@ def _make_user(c: TestClient, auth: dict, uname: str) -> str:
     return r.json()["id"]
 
 
-def _fetch_key_role(key_id: str) -> str | None:
-    from pathlib import Path
-    store = ApiKeyStore(Path(_TMP) / "api_keys.json")
+def _fetch_key_role(tmp_path, key_id: str) -> str | None:
+    store = ApiKeyStore(tmp_path / "api_keys.json")
     for k in store.list():
         if k.id == key_id:
             return k.role
     return None
 
 
-def test_scim_group_lifecycle_promotes_and_demotes_role():
+def test_scim_group_lifecycle_promotes_and_demotes_role(app, tmp_path):
     """Adding a user to an admin-role group promotes their key;
     removing them demotes it back to the SCIM default."""
     c = TestClient(app)
@@ -224,7 +211,7 @@ def test_scim_group_lifecycle_promotes_and_demotes_role():
             key_id = u["key_id"]
     assert key_id, admin_users
     # default role from SCIM policy is "member"
-    assert _fetch_key_role(key_id) == "member"
+    assert _fetch_key_role(tmp_path, key_id) == "member"
 
     # create admin-role group with this user as initial member
     r = c.post("/scim/v2/Groups", headers=sjson, json={
@@ -236,7 +223,7 @@ def test_scim_group_lifecycle_promotes_and_demotes_role():
     })
     assert r.status_code == 201, r.text
     group_id = r.json()["id"]
-    assert _fetch_key_role(key_id) == "admin", "membership should promote role"
+    assert _fetch_key_role(tmp_path, key_id) == "admin", "membership should promote role"
 
     # PATCH remove the member -> role falls back to member
     r = c.patch(f"/scim/v2/Groups/{group_id}", headers=sjson, json={
@@ -246,7 +233,7 @@ def test_scim_group_lifecycle_promotes_and_demotes_role():
         ],
     })
     assert r.status_code == 200, r.text
-    assert _fetch_key_role(key_id) == "member", "removal should demote role"
+    assert _fetch_key_role(tmp_path, key_id) == "member", "removal should demote role"
 
     # PATCH add them back -> promoted again
     r = c.patch(f"/scim/v2/Groups/{group_id}", headers=sjson, json={
@@ -257,12 +244,12 @@ def test_scim_group_lifecycle_promotes_and_demotes_role():
         ],
     })
     assert r.status_code == 200, r.text
-    assert _fetch_key_role(key_id) == "admin"
+    assert _fetch_key_role(tmp_path, key_id) == "admin"
 
     # delete the group -> demoted
     r = c.delete(f"/scim/v2/Groups/{group_id}", headers=auth)
     assert r.status_code == 204
-    assert _fetch_key_role(key_id) == "member"
+    assert _fetch_key_role(tmp_path, key_id) == "member"
 
     # admin surface lists groups (now empty)
     r = c.get("/admin/scim/groups", headers=ADMIN)
@@ -271,8 +258,7 @@ def test_scim_group_lifecycle_promotes_and_demotes_role():
 
     # audit log captured the reconciliation events
     from signalclaw.audit import get_audit_log
-    from pathlib import Path as _P
-    al = get_audit_log(_P(_TMP) / "audit")
+    al = get_audit_log(tmp_path / "audit")
     actions = {e.get("action") for e in al.tail(limit=1000)}
     assert "scim.group.create" in actions
     assert "scim.group.patch" in actions
@@ -280,7 +266,7 @@ def test_scim_group_lifecycle_promotes_and_demotes_role():
     assert "scim.group.role_reconcile" in actions
 
 
-def test_scim_group_requires_bearer_and_validates_role():
+def test_scim_group_requires_bearer_and_validates_role(app):
     c = TestClient(app)
     bearer = _rotate_bearer(c)
     auth = {"authorization": f"Bearer {bearer}"}
@@ -312,7 +298,7 @@ def test_scim_group_requires_bearer_and_validates_role():
     assert r.status_code == 409
 
 
-def test_scim_group_deactivating_user_cascades_membership_cleanup():
+def test_scim_group_deactivating_user_cascades_membership_cleanup(app):
     """Deleting a SCIM user removes them from any groups so reconcile
     loops never trip on dangling member ids."""
     c = TestClient(app)
@@ -339,7 +325,7 @@ def test_scim_group_deactivating_user_cascades_membership_cleanup():
     assert all(m["value"] != user_id for m in r.json().get("members", []))
 
 
-def test_scim_resource_types_lists_group():
+def test_scim_resource_types_lists_group(app):
     c = TestClient(app)
     r = c.get("/scim/v2/ResourceTypes")
     assert r.status_code == 200

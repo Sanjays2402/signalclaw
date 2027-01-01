@@ -6,24 +6,8 @@ known key regardless of scope), and that a trade-scoped key still can.
 """
 from __future__ import annotations
 import json
-import os
-import importlib
-import sys
 
-
-def _fresh_app(env: dict):
-    for k, v in env.items():
-        os.environ[k] = v
-    from signalclaw.config import get_settings as _gs
-    _gs.cache_clear()
-    from signalclaw.api import rate_limit
-    rate_limit.reset_registry()
-    app_mod = sys.modules.get("signalclaw.api.app")
-    if app_mod is None:
-        import signalclaw.api.app as app_mod  # noqa: F401
-        app_mod = sys.modules["signalclaw.api.app"]
-    importlib.reload(app_mod)
-    return app_mod.app
+from signalclaw.api import create_app
 
 
 def test_read_only_key_blocked_on_mutating_route(monkeypatch, tmp_path):
@@ -35,7 +19,7 @@ def test_read_only_key_blocked_on_mutating_route(monkeypatch, tmp_path):
     monkeypatch.delenv("SIGNALCLAW_API_KEY", raising=False)
     monkeypatch.setenv("SIGNALCLAW_RBAC_ENFORCE", "1")
     monkeypatch.setenv("SIGNALCLAW_RATE_LIMIT_ENABLED", "0")
-    app = _fresh_app({})
+    app = create_app()
     from fastapi.testclient import TestClient
     c = TestClient(app)
 
@@ -65,7 +49,7 @@ def test_admin_route_requires_admin_scope(monkeypatch, tmp_path):
     ]))
     monkeypatch.delenv("SIGNALCLAW_API_KEY", raising=False)
     monkeypatch.setenv("SIGNALCLAW_RBAC_ENFORCE", "1")
-    app = _fresh_app({})
+    app = create_app()
     from fastapi.testclient import TestClient
     c = TestClient(app)
 
@@ -81,7 +65,7 @@ def test_admin_route_requires_admin_scope(monkeypatch, tmp_path):
 def test_exempt_paths_bypass_scope_check(monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("SIGNALCLAW_RBAC_ENFORCE", "1")
-    app = _fresh_app({})
+    app = create_app()
     from fastapi.testclient import TestClient
     c = TestClient(app)
     assert c.get("/health").status_code == 200
@@ -95,7 +79,7 @@ def test_rbac_can_be_disabled(monkeypatch, tmp_path):
     ]))
     monkeypatch.delenv("SIGNALCLAW_API_KEY", raising=False)
     monkeypatch.setenv("SIGNALCLAW_RBAC_ENFORCE", "0")
-    app = _fresh_app({})
+    app = create_app()
     from fastapi.testclient import TestClient
     c = TestClient(app)
     # With enforcement off, the read-only key reaches the route and
@@ -103,7 +87,3 @@ def test_rbac_can_be_disabled(monkeypatch, tmp_path):
     r = c.post("/watchlist", headers={"x-api-key": "ro"},
                json={"ticker": "AAPL"})
     assert r.status_code == 200, r.text
-
-    # restore default for other tests
-    monkeypatch.setenv("SIGNALCLAW_RBAC_ENFORCE", "1")
-    _fresh_app({})

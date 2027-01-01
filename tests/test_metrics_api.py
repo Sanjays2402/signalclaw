@@ -1,6 +1,4 @@
 """Tests for the Prometheus metrics and readiness endpoints."""
-import os
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
 
 from fastapi.testclient import TestClient
 from signalclaw.api import create_app

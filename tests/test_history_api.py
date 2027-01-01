@@ -1,11 +1,7 @@
 from __future__ import annotations
-import os
-
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
 
 from fastapi.testclient import TestClient
 
-from signalclaw.api import app
 from signalclaw.engine.daily import DailyReport, DailyPick
 from signalclaw.history import ReportArchive
 from signalclaw.config import get_settings
@@ -28,7 +24,7 @@ def _seed():
     ]))
 
 
-def test_history_list_endpoint():
+def test_history_list_endpoint(app):
     _seed()
     c = TestClient(app)
     r = c.get("/reports/history", headers=HEAD)
@@ -37,7 +33,7 @@ def test_history_list_endpoint():
     assert "2026-05-27" in dates and "2026-05-28" in dates
 
 
-def test_history_get_specific_report():
+def test_history_get_specific_report(app):
     _seed()
     c = TestClient(app)
     r = c.get("/reports/2026-05-27", headers=HEAD)
@@ -47,13 +43,13 @@ def test_history_get_specific_report():
     assert any(p["ticker"] == "MSFT" for p in body["picks"])
 
 
-def test_history_get_unknown_404():
+def test_history_get_unknown_404(app):
     c = TestClient(app)
     r = c.get("/reports/1999-01-01", headers=HEAD)
     assert r.status_code == 404
 
 
-def test_history_diff_latest():
+def test_history_diff_latest(app):
     _seed()
     c = TestClient(app)
     r = c.get("/reports/diff/latest", headers=HEAD)
@@ -65,7 +61,7 @@ def test_history_diff_latest():
     assert any(u["ticker"] == "MSFT" for u in body["upgraded"])
 
 
-def test_history_diff_specific_date():
+def test_history_diff_specific_date(app):
     _seed()
     c = TestClient(app)
     r = c.get("/reports/diff/2026-05-28", headers=HEAD)
@@ -73,7 +69,7 @@ def test_history_diff_specific_date():
     assert r.json()["prior_as_of"] == "2026-05-27"
 
 
-def test_history_endpoints_require_key():
+def test_history_endpoints_require_key(app):
     c = TestClient(app)
     assert c.get("/reports/history").status_code in (401, 403)
     assert c.get("/reports/diff/latest").status_code in (401, 403)
