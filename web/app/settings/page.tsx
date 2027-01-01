@@ -22,7 +22,7 @@ import {
   Key,
   Globe,
   Lifebuoy,
-  ArchiveBox,
+  Archive,
   Scales,
   UserPlus,
   ArrowsClockwise,
@@ -171,7 +171,7 @@ function Settings() {
             href="/settings/retention"
             className="text-[11px] muted hover:text-white inline-flex items-center gap-1.5"
           >
-            <ArchiveBox size={14} weight="duotone" /> Retention
+            <Archive size={14} weight="duotone" /> Retention
           </Link>
           <Link
             href="/settings/legal-hold"

@@ -14,7 +14,7 @@ import {
 } from "@/components/ui";
 import { api, swrFetcher, ApiError } from "@/lib/api";
 import {
-  ArchiveBox,
+  Archive,
   Broom,
   ClockCounterClockwise,
   CheckCircle,
@@ -153,7 +153,7 @@ function Inner() {
     <div className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
       <header className="space-y-2">
         <div className="flex items-center gap-2">
-          <ArchiveBox weight="duotone" className="h-6 w-6 text-[var(--amber)]" />
+          <Archive weight="duotone" className="h-6 w-6 text-[var(--amber)]" />
           <h1 className="text-2xl font-semibold tracking-tight">
             Data retention
           </h1>
