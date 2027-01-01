@@ -16,55 +16,24 @@ These tests exercise the full path:
   tenant-scoped, returns the right shape, and rejects lockout.
 """
 from __future__ import annotations
-import os
-import tempfile
-import json as _json
 
 from fastapi.testclient import TestClient
 
-_TMP = tempfile.mkdtemp(prefix="sc_webhook_hostallow_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-default")
-# Extend any pre-existing SIGNALCLAW_API_KEYS_JSON so this module can
-# run in any order within a single pytest session: the FastAPI app
-# binds the env-key registry at import time.
-_existing_keys = []
-try:
-    _existing_keys = _json.loads(
-        os.environ.get("SIGNALCLAW_API_KEYS_JSON", "[]"))
-except Exception:
-    _existing_keys = []
-_existing = {k.get("key") for k in _existing_keys}
-for _k in [
-    {"key": "hl-admin-key", "scopes": ["read", "trade", "admin"],
-     "label": "hl-admin"},
-    {"key": "cb-admin-key", "scopes": ["read", "trade", "admin"],
-     "label": "cb-admin"},
-    {"key": "iso-admin-key", "scopes": ["read", "trade", "admin"],
-     "label": "iso-admin"},
-]:
-    if _k["key"] not in _existing:
-        _existing_keys.append(_k)
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = _json.dumps(_existing_keys)
-# Loopback is intentionally permitted so the fake delivery target
-# can be a TestServer; the per-tenant gate is host-based, not
-# private-ip-based.
-os.environ["SIGNALCLAW_WEBHOOK_ALLOW_PRIVATE"] = "1"
-
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
-from signalclaw.webhooks import (  # noqa: E402
+from signalclaw.webhooks import (
     WebhookStore, WebhookSubscription, PickEvent, deliver_events,
     DeliveryLogStore,
 )
-from signalclaw.webhooks import host_allowlist as _hl  # noqa: E402
+from signalclaw.webhooks import host_allowlist as _hl
+
+TEST_API_KEY = "test-default"
+TEST_API_KEYS = [
+    {"key": "hl-admin-key", "scopes": ["read", "trade", "admin"], "label": "hl-admin"},
+]
 
 ADMIN = {"x-api-key": "hl-admin-key"}
 
 
-def _mint(label: str, role: str = "member") -> str:
+def _mint(app, label: str, role: str = "member") -> str:
     c = TestClient(app)
     r = c.post("/admin/keys", headers=ADMIN, json={
         "label": label, "scopes": ["read", "trade"], "role": role,
@@ -73,10 +42,10 @@ def _mint(label: str, role: str = "member") -> str:
     return r.json()["secret"]
 
 
-def test_subscribe_blocked_by_tenant_allowlist_for_a_but_allowed_for_b():
+def test_subscribe_blocked_by_tenant_allowlist_for_a_but_allowed_for_b(app):
     c = TestClient(app)
-    alice = _mint("hl-alice-sub")
-    bob = _mint("hl-bob-sub")
+    alice = _mint(app, "hl-alice-sub")
+    bob = _mint(app, "hl-bob-sub")
 
     # Alice locks her tenant down to hooks.example.test only.
     r = c.put("/webhooks/host-allowlist", headers={"x-api-key": alice},
@@ -110,10 +79,10 @@ def test_subscribe_blocked_by_tenant_allowlist_for_a_but_allowed_for_b():
     assert bob_ok.status_code == 200, bob_ok.text
 
 
-def test_get_host_allowlist_is_tenant_scoped():
+def test_get_host_allowlist_is_tenant_scoped(app):
     c = TestClient(app)
-    alice = _mint("hl-alice-get")
-    bob = _mint("hl-bob-get")
+    alice = _mint(app, "hl-alice-get")
+    bob = _mint(app, "hl-bob-get")
     r = c.put("/webhooks/host-allowlist", headers={"x-api-key": alice},
               json={"enabled": True, "hosts": ["only-alice.example.test"]})
     assert r.status_code == 200
@@ -129,9 +98,9 @@ def test_get_host_allowlist_is_tenant_scoped():
     assert b["hosts"] == []
 
 
-def test_put_host_allowlist_refuses_lockout():
+def test_put_host_allowlist_refuses_lockout(app):
     c = TestClient(app)
-    alice = _mint("hl-alice-lock")
+    alice = _mint(app, "hl-alice-lock")
     r = c.put("/webhooks/host-allowlist", headers={"x-api-key": alice},
               json={"enabled": True, "hosts": []})
     assert r.status_code == 400
@@ -139,9 +108,9 @@ def test_put_host_allowlist_refuses_lockout():
         or "at least one host" in r.text.lower()
 
 
-def test_put_host_allowlist_validates_hosts():
+def test_put_host_allowlist_validates_hosts(app):
     c = TestClient(app)
-    alice = _mint("hl-alice-valid")
+    alice = _mint(app, "hl-alice-valid")
     bad = c.put("/webhooks/host-allowlist", headers={"x-api-key": alice},
                 json={"enabled": False, "hosts": ["https://x.example/y"]})
     assert bad.status_code == 400

@@ -7,24 +7,13 @@ Covers:
   changes the cap that the middleware enforces on the next call.
 * Anonymous requests are not billed and receive no ``X-RateLimit-*``
   headers (they fall through to the existing auth gate).
-
-We share the process-wide app instance with the rest of the suite, so
-we cannot rebuild the app or permanently mutate env vars. Each test
-swaps the live QuotaStore's plan catalogue to a tiny test catalogue
-for the duration of the test and restores the production catalogue
-on the way out. Env API-key state is snapshot/restored similarly so
-sibling test modules keep their own admin credentials.
 """
 from __future__ import annotations
 import hashlib
-import json as _json
-import os
 import pytest
 
 from fastapi.testclient import TestClient
 
-from signalclaw.api.rate_limit import reset_registry
-from signalclaw.api import app
 from signalclaw.quotas import get_quota_store, Plan, DEFAULT_PLAN_ID
 
 
@@ -38,52 +27,22 @@ _TEST_PLANS = (
 ADMIN_KEY = "quota-admin"
 ADMIN = {"x-api-key": ADMIN_KEY}
 
+TEST_API_KEY = "quota-test-legacy"
+TEST_API_KEYS = [
+    {"key": ADMIN_KEY, "scopes": ["read", "trade", "admin"], "label": "quota-test-admin"},
+]
+
 
 @pytest.fixture
-def quota_env():
-    """Swap in tiny test plans + a known admin key for one test.
-
-    Restores the prior plan catalogue, prior env keys, and the prior
-    registry singleton on teardown so sibling test modules remain
-    isolated.
-    """
+def quota_env(app):
+    """Use small plan limits in the store created for this test."""
     qs = get_quota_store()
-    orig_plans = qs._plans  # type: ignore[attr-defined]
-    orig_default = qs._default_plan_id  # type: ignore[attr-defined]
     qs._plans = {p.id: p for p in _TEST_PLANS}  # type: ignore[attr-defined]
     qs._default_plan_id = DEFAULT_PLAN_ID  # type: ignore[attr-defined]
 
-    prior_keys_json = os.environ.get("SIGNALCLAW_API_KEYS_JSON")
-    prior_api_key = os.environ.get("SIGNALCLAW_API_KEY")
-    os.environ["SIGNALCLAW_API_KEYS_JSON"] = _json.dumps([
-        {"key": ADMIN_KEY, "scopes": ["read", "trade", "admin"],
-         "label": "quota-test-admin"},
-    ])
-    os.environ["SIGNALCLAW_API_KEY"] = "quota-test-legacy"
-    reset_registry()
-
-    # Park admin on enterprise so admin probes do not eat quota.
     admin_scoped = f"env:{hashlib.sha256(ADMIN_KEY.encode()).hexdigest()[:8]}"
     qs.set_plan(admin_scoped, "enterprise")
-
-    try:
-        yield qs
-    finally:
-        qs._plans = orig_plans  # type: ignore[attr-defined]
-        qs._default_plan_id = orig_default  # type: ignore[attr-defined]
-        if prior_keys_json is None:
-            os.environ.pop("SIGNALCLAW_API_KEYS_JSON", None)
-        else:
-            os.environ["SIGNALCLAW_API_KEYS_JSON"] = prior_keys_json
-        if prior_api_key is None:
-            os.environ.pop("SIGNALCLAW_API_KEY", None)
-        else:
-            os.environ["SIGNALCLAW_API_KEY"] = prior_api_key
-        reset_registry()
-
-
-def _client() -> TestClient:
-    return TestClient(app)
+    return qs
 
 
 def _mint_user_key(c: TestClient, label: str, role: str = "member"):
@@ -95,8 +54,8 @@ def _mint_user_key(c: TestClient, label: str, role: str = "member"):
     return body["id"], body["secret"]
 
 
-def test_response_has_standard_rate_limit_headers(quota_env):
-    c = _client()
+def test_response_has_standard_rate_limit_headers(app, quota_env):
+    c = TestClient(app)
     r = c.get("/disclaimer", headers=ADMIN)
     assert r.status_code == 200
     assert "X-RateLimit-Limit" not in r.headers
@@ -109,15 +68,15 @@ def test_response_has_standard_rate_limit_headers(quota_env):
     assert "X-RateLimit-Reset" in r.headers
 
 
-def test_anonymous_requests_are_not_billed(quota_env):
-    c = _client()
+def test_anonymous_requests_are_not_billed(app, quota_env):
+    c = TestClient(app)
     r = c.get("/watchlist")
     assert r.status_code in (401, 403)
     assert "X-RateLimit-Limit" not in r.headers
 
 
-def test_monthly_ceiling_returns_429_and_lifts_on_upgrade(quota_env):
-    c = _client()
+def test_monthly_ceiling_returns_429_and_lifts_on_upgrade(app, quota_env):
+    c = TestClient(app)
     key_id, secret = _mint_user_key(c, "quota-test-key")
     headers = {"x-api-key": secret}
 
@@ -148,8 +107,8 @@ def test_monthly_ceiling_returns_429_and_lifts_on_upgrade(quota_env):
     assert r.headers["X-RateLimit-Limit"] == "50"
 
 
-def test_admin_plan_endpoints_validate_input(quota_env):
-    c = _client()
+def test_admin_plan_endpoints_validate_input(app, quota_env):
+    c = TestClient(app)
     key_id, _ = _mint_user_key(c, "plan-validation")
 
     bad = c.put(f"/admin/keys/{key_id}/plan",
@@ -165,8 +124,8 @@ def test_admin_plan_endpoints_validate_input(quota_env):
     assert no_field.status_code == 400
 
 
-def test_admin_usage_endpoint_lists_per_key_counters(quota_env):
-    c = _client()
+def test_admin_usage_endpoint_lists_per_key_counters(app, quota_env):
+    c = TestClient(app)
     key_id, secret = _mint_user_key(c, "usage-listing")
     assert c.get("/watchlist", headers={"x-api-key": secret}).status_code == 200
 
@@ -186,8 +145,8 @@ def test_admin_usage_endpoint_lists_per_key_counters(quota_env):
     assert body["current_month"] in body["history"]
 
 
-def test_plans_listing_exposes_catalogue(quota_env):
-    c = _client()
+def test_plans_listing_exposes_catalogue(app, quota_env):
+    c = TestClient(app)
     r = c.get("/admin/plans", headers=ADMIN)
     assert r.status_code == 200
     body = r.json()

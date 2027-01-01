@@ -7,33 +7,19 @@ admin scope on the next request; and the role is exposed through
 the public payload so the admin console can render it.
 """
 from __future__ import annotations
-import os
-import tempfile
-import json as _json
 
 from fastapi.testclient import TestClient
 
-_TMP = tempfile.mkdtemp(prefix="sc_keys_rbac_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key-rbac")
-# Reuse the admin key from test_api_keys_admin.py so this module works
-# both standalone and when the other admin test ran first in the same
-# pytest session (env mutations after import do not re-init the
-# registry; sharing the key avoids that fragile coupling).
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = _json.dumps([
+TEST_API_KEY = "test-key-rbac"
+TEST_API_KEYS = [
     {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
     {"key": "rbac-admin-key", "scopes": ["read", "trade", "admin"], "label": "ci-rbac"},
-])
-
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
+]
 
 ADMIN = {"x-api-key": "admin-test-key"}
 
 
-def _mint(role: str, scopes):
+def _mint(app, role: str, scopes):
     c = TestClient(app)
     r = c.post("/admin/keys", headers=ADMIN, json={
         "label": f"rbac-{role}", "scopes": scopes, "role": role,
@@ -43,9 +29,9 @@ def _mint(role: str, scopes):
     return body["id"], body["secret"], body
 
 
-def test_viewer_role_cannot_mutate_even_if_trade_requested():
+def test_viewer_role_cannot_mutate_even_if_trade_requested(app):
     c = TestClient(app)
-    key_id, secret, body = _mint("viewer", ["read", "trade"])
+    key_id, secret, body = _mint(app, "viewer", ["read", "trade"])
     # The role cap drops the trade scope on creation. Both the stored
     # scopes and the effective_scopes echo the floor.
     assert body["role"] == "viewer"
@@ -63,9 +49,9 @@ def test_viewer_role_cannot_mutate_even_if_trade_requested():
     assert "missing scope" in r.json().get("detail", "").lower()
 
 
-def test_member_role_cannot_reach_admin_routes():
+def test_member_role_cannot_reach_admin_routes(app):
     c = TestClient(app)
-    _, secret, body = _mint("member", ["read", "trade"])
+    _, secret, body = _mint(app, "member", ["read", "trade"])
     assert body["role"] == "member"
     assert "admin" not in body["effective_scopes"]
 
@@ -79,9 +65,9 @@ def test_member_role_cannot_reach_admin_routes():
     assert r.status_code == 403, r.text
 
 
-def test_role_downgrade_revokes_privileges_on_next_request():
+def test_role_downgrade_revokes_privileges_on_next_request(app):
     c = TestClient(app)
-    key_id, secret, body = _mint("admin", ["read", "trade"])
+    key_id, secret, body = _mint(app, "admin", ["read", "trade"])
     assert "admin" in body["effective_scopes"]
 
     # While role=admin, the key can list other keys.
@@ -103,15 +89,15 @@ def test_role_downgrade_revokes_privileges_on_next_request():
     assert r.status_code == 403, r.text
 
 
-def test_set_role_rejects_unknown_role():
+def test_set_role_rejects_unknown_role(app):
     c = TestClient(app)
-    key_id, _secret, _body = _mint("member", ["read"])
+    key_id, _secret, _body = _mint(app, "member", ["read"])
     r = c.put(f"/admin/keys/{key_id}/role", headers=ADMIN,
               json={"role": "superuser"})
     assert r.status_code == 400, r.text
 
 
-def test_create_rejects_unknown_role():
+def test_create_rejects_unknown_role(app):
     c = TestClient(app)
     r = c.post("/admin/keys", headers=ADMIN, json={
         "label": "bad", "scopes": ["read"], "role": "root",

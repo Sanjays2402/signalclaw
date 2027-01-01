@@ -9,12 +9,9 @@ log, and resolved incidents bubble up to the public overall status.
 from __future__ import annotations
 
 import json
-import os
 
 import pytest
 from fastapi.testclient import TestClient
-
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
 
 _KEYS_JSON = json.dumps([
     {"key": "admin-key", "scopes": ["read", "trade", "admin"], "label": "ops"},

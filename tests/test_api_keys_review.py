@@ -11,33 +11,23 @@ Covers:
 from __future__ import annotations
 
 import json as _json
-import os
-import tempfile
 from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
 
-_TMP = tempfile.mkdtemp(prefix="sc_keys_review_test_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = _json.dumps(
-    [{"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"}]
-)
-
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
-from signalclaw.api_keys import (  # noqa: E402
+from signalclaw.api_keys import (
     is_review_overdue,
     review_due_at,
 )
 
+TEST_API_KEYS = [
+    {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
+]
+
 ADMIN = {"x-api-key": "admin-test-key"}
 
 
-def _mint(label: str = "laptop", role: str = "member") -> tuple[str, str]:
+def _mint(app, label: str = "laptop", role: str = "member") -> tuple[str, str]:
     c = TestClient(app)
     r = c.post(
         "/admin/keys",
@@ -49,9 +39,9 @@ def _mint(label: str = "laptop", role: str = "member") -> tuple[str, str]:
     return body["id"], body["secret"]
 
 
-def test_admin_attests_key_review():
+def test_admin_attests_key_review(app):
     c = TestClient(app)
-    key_id, _secret = _mint(label="attest target")
+    key_id, _secret = _mint(app, label="attest target")
 
     # Fresh key: review fields are present, not yet reviewed.
     listed = c.get("/admin/keys", headers=ADMIN).json()["keys"]
@@ -72,9 +62,9 @@ def test_admin_attests_key_review():
     assert out["review_overdue"] is False
 
 
-def test_attest_with_interval_change():
+def test_attest_with_interval_change(app):
     c = TestClient(app)
-    key_id, _ = _mint(label="interval combo")
+    key_id, _ = _mint(app, label="interval combo")
     r = c.post(
         f"/admin/keys/{key_id}/review",
         headers=ADMIN,
@@ -86,9 +76,9 @@ def test_attest_with_interval_change():
     assert out["last_reviewed_at"] is not None
 
 
-def test_set_review_interval_rejects_out_of_range():
+def test_set_review_interval_rejects_out_of_range(app):
     c = TestClient(app)
-    key_id, _ = _mint(label="bad interval")
+    key_id, _ = _mint(app, label="bad interval")
     for bad in [0, -1, 366, 10_000]:
         r = c.put(
             f"/admin/keys/{key_id}/review-interval",
@@ -104,17 +94,17 @@ def test_set_review_interval_rejects_out_of_range():
     assert r.status_code == 400, r.text
 
 
-def test_unknown_key_returns_404():
+def test_unknown_key_returns_404(app):
     c = TestClient(app)
     r = c.post("/admin/keys/does-not-exist/review", headers=ADMIN, json={})
     assert r.status_code == 404
 
 
-def test_non_admin_cannot_attest():
+def test_non_admin_cannot_attest(app):
     """RBAC: a member-scoped key (no admin scope) gets 403."""
     c = TestClient(app)
-    key_id, _ = _mint(label="target")
-    _, member_secret = _mint(label="non-admin", role="member")
+    key_id, _ = _mint(app, label="target")
+    _, member_secret = _mint(app, label="non-admin", role="member")
     r = c.post(
         f"/admin/keys/{key_id}/review",
         headers={"x-api-key": member_secret},
@@ -123,9 +113,9 @@ def test_non_admin_cannot_attest():
     assert r.status_code == 403, r.text
 
 
-def test_non_admin_cannot_view_overdue():
+def test_non_admin_cannot_view_overdue(app):
     c = TestClient(app)
-    _, member_secret = _mint(label="non-admin viewer", role="member")
+    _, member_secret = _mint(app, label="non-admin viewer", role="member")
     r = c.get(
         "/admin/keys/review-overdue",
         headers={"x-api-key": member_secret},
@@ -133,12 +123,12 @@ def test_non_admin_cannot_view_overdue():
     assert r.status_code == 403, r.text
 
 
-def test_overdue_listing_surfaces_only_past_due_keys():
+def test_overdue_listing_surfaces_only_past_due_keys(app):
     """Forge a past-due last_reviewed_at on disk and confirm the
     overdue queue picks it up, while a freshly attested key does not."""
     c = TestClient(app)
-    overdue_id, _ = _mint(label="overdue target")
-    fresh_id, _ = _mint(label="fresh target")
+    overdue_id, _ = _mint(app, label="overdue target")
+    fresh_id, _ = _mint(app, label="fresh target")
 
     # Attest the fresh one so it's not overdue.
     r = c.post(f"/admin/keys/{fresh_id}/review", headers=ADMIN, json={})
@@ -146,8 +136,6 @@ def test_overdue_listing_surfaces_only_past_due_keys():
 
     # Backdate the other on disk: pretend it was reviewed 200 days ago
     # with a 90 day interval, which puts the next-due well in the past.
-    # Use the actually-loaded app's store path so this works regardless
-    # of import order with other test modules that set DATA_DIR first.
     store_path = app.state.api_key_store.path
     raw = _json.loads(store_path.read_text())
     past = (datetime.utcnow() - timedelta(days=200)).strftime("%Y-%m-%dT%H:%M:%SZ")

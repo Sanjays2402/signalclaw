@@ -1,6 +1,4 @@
 from __future__ import annotations
-import os
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
 import sys
 import importlib
 from fastapi.testclient import TestClient
@@ -15,7 +13,6 @@ def _client(tmp_path):
     s = app_mod.get_settings()
     s.data_dir = tmp_path
     return TestClient(create_app())
-
 
 import pytest
 

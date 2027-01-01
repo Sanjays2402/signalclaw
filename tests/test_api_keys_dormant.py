@@ -14,33 +14,20 @@ this surface is the operator queue that drives those reviews.
 """
 from __future__ import annotations
 
-import json as _json
-import os
-import tempfile
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
-_TMP = tempfile.mkdtemp(prefix="sc_keys_dormant_test_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = _json.dumps(
-    [{"key": "admin-dormant-key", "scopes": ["read", "trade", "admin"], "label": "ci"}]
-)
-
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
-from signalclaw.api_keys import (  # noqa: E402
+from signalclaw.api_keys import (
     StoredKey,
     dormancy_bucket,
     is_dormant,
     seconds_since_last_use,
 )
 
-api_key_store = app.state.api_key_store  # type: ignore[attr-defined]
+TEST_API_KEYS = [
+    {"key": "admin-dormant-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
+]
 
 ADMIN = {"x-api-key": "admin-dormant-key"}
 
@@ -114,12 +101,13 @@ def _mint(client: TestClient, label: str) -> tuple[str, str]:
     return j["id"], j["secret"]
 
 
-def _backdate(key_id: str, *, last_used_days: int | None,
+def _backdate(app, key_id: str, *, last_used_days: int | None,
               created_days: int | None = None) -> None:
     """Reach into the store and rewrite timestamps so a freshly minted
     key looks ancient for the watchlist test. We bypass the public API
     here on purpose: there is no /admin endpoint to fake a stale
     ``last_used_at`` (and we do not want one)."""
+    api_key_store = app.state.api_key_store
     rows = api_key_store._read()
     for r in rows:
         if r.id == key_id:
@@ -133,7 +121,7 @@ def _backdate(key_id: str, *, last_used_days: int | None,
     api_key_store._reload_index()
 
 
-def test_admin_keys_dormant_route_and_rbac() -> None:
+def test_admin_keys_dormant_route_and_rbac(app) -> None:
     client = TestClient(app)
 
     fresh_id, _ = _mint(client, "fresh")
@@ -144,10 +132,10 @@ def test_admin_keys_dormant_route_and_rbac() -> None:
 
     # The fresh key was just minted by /admin/keys (created_at = now,
     # last_used_at = None). Leave it alone so it stays out of the list.
-    _backdate(quiet_id, last_used_days=45)
-    _backdate(dormant_id, last_used_days=120)
-    _backdate(abandoned_id, last_used_days=400)
-    _backdate(never_id, last_used_days=None, created_days=250)
+    _backdate(app, quiet_id, last_used_days=45)
+    _backdate(app, dormant_id, last_used_days=120)
+    _backdate(app, abandoned_id, last_used_days=400)
+    _backdate(app, never_id, last_used_days=None, created_days=250)
 
     # Default within_days=30: returns quiet/dormant/abandoned/never,
     # not the fresh key.

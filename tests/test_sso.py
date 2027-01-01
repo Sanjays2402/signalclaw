@@ -7,27 +7,16 @@ the real code.
 """
 from __future__ import annotations
 
-import json
-import os
-import tempfile
 from typing import Any, Dict
 
 from fastapi.testclient import TestClient
 
+from signalclaw.sso import OidcConfig, StateRecord
 
-_TMP = tempfile.mkdtemp(prefix="sc_sso_test_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "sso-test-key")
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = json.dumps([
-    {"key": "admin-sso-key", "scopes": ["read", "trade", "admin"], "label": "ci"}
-])
-
-from signalclaw.api.rate_limit import reset_registry, set_user_key_store  # noqa: E402
-
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
-from signalclaw.sso import OidcConfig, StateRecord  # noqa: E402
+TEST_API_KEY = "sso-test-key"
+TEST_API_KEYS = [
+    {"key": "admin-sso-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
+]
 
 ADMIN = {"x-api-key": "admin-sso-key"}
 
@@ -61,7 +50,7 @@ class _FakeOidcClient:
         return self._userinfo
 
 
-def _install_sso(domains=None, role="member", scopes=None, *, userinfo=None, token=None):
+def _install_sso(app, domains=None, role="member", scopes=None, *, userinfo=None, token=None):
     cfg_in = {
         "enabled": True,
         "issuer": "https://idp.example",
@@ -92,8 +81,8 @@ def _install_sso(domains=None, role="member", scopes=None, *, userinfo=None, tok
     return c
 
 
-def test_admin_sso_get_redacts_secret():
-    c = _install_sso()
+def test_admin_sso_get_redacts_secret(app):
+    c = _install_sso(app)
     r = c.get("/admin/sso", headers=ADMIN)
     assert r.status_code == 200
     body = r.json()
@@ -103,15 +92,15 @@ def test_admin_sso_get_redacts_secret():
     assert body["allowed_email_domains"] == ["example.com"]
 
 
-def test_admin_sso_requires_admin_scope():
-    _install_sso()
+def test_admin_sso_requires_admin_scope(app):
+    _install_sso(app)
     c = TestClient(app)
     r = c.get("/admin/sso")
     assert r.status_code in (401, 403)
 
 
-def test_sso_login_redirects_to_idp():
-    c = _install_sso()
+def test_sso_login_redirects_to_idp(app):
+    c = _install_sso(app)
     r = c.get("/auth/sso/login", follow_redirects=False)
     assert r.status_code == 302
     loc = r.headers["location"]
@@ -121,8 +110,8 @@ def test_sso_login_redirects_to_idp():
     assert state in app.state.oidc_state._records
 
 
-def test_sso_callback_mints_key_for_allowed_email():
-    c = _install_sso(domains=["example.com"], role="member", scopes=["read", "trade"])
+def test_sso_callback_mints_key_for_allowed_email(app):
+    c = _install_sso(app, domains=["example.com"], role="member", scopes=["read", "trade"])
     # Issue a real state via /login so the callback can consume it.
     r = c.get("/auth/sso/login", follow_redirects=False)
     state = r.headers["location"].split("state=")[-1]
@@ -146,8 +135,9 @@ def test_sso_callback_mints_key_for_allowed_email():
     assert r3.status_code == 400
 
 
-def test_sso_callback_rejects_off_domain_email():
+def test_sso_callback_rejects_off_domain_email(app):
     c = _install_sso(
+        app,
         domains=["example.com"],
         userinfo={"email": "mallory@evil.example", "email_verified": True},
     )
@@ -158,14 +148,14 @@ def test_sso_callback_rejects_off_domain_email():
     assert "allowlist" in r.json()["detail"]
 
 
-def test_sso_callback_rejects_unknown_state():
-    _install_sso()
+def test_sso_callback_rejects_unknown_state(app):
+    _install_sso(app)
     c = TestClient(app)
     r = c.get("/auth/sso/callback?code=test-code&state=bogus")
     assert r.status_code == 400
 
 
-def test_admin_sso_put_validates_required_fields_when_enabled():
+def test_admin_sso_put_validates_required_fields_when_enabled(app):
     c = TestClient(app)
     r = c.put("/admin/sso", headers=ADMIN, json={
         "enabled": True,
@@ -177,8 +167,8 @@ def test_admin_sso_put_validates_required_fields_when_enabled():
     assert r.status_code == 400
 
 
-def test_admin_sso_delete_clears_config():
-    c = _install_sso()
+def test_admin_sso_delete_clears_config(app):
+    c = _install_sso(app)
     r = c.delete("/admin/sso", headers=ADMIN)
     assert r.status_code == 200
     r = c.get("/admin/sso", headers=ADMIN)

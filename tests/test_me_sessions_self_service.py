@@ -14,26 +14,13 @@ These tests prove:
    the one making the call.
 """
 from __future__ import annotations
-import os
-import tempfile
 
-# Keep env in lock-step with the other session tests so the FastAPI
-# app singleton (imported once per process) sees the same key set
-# regardless of test order. Use setdefault so we never clobber.
-_TMP = tempfile.mkdtemp(prefix="sc_me_sessions_test_")
-os.environ.setdefault("DATA_DIR", _TMP)
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-import json as _json
-os.environ.setdefault("SIGNALCLAW_API_KEYS_JSON", _json.dumps([
+from fastapi.testclient import TestClient
+
+TEST_API_KEYS = [
     {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
     {"key": "reader-test-key", "scopes": ["read"], "label": "reader"},
-]))
-
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-reset_registry()
-
-from fastapi.testclient import TestClient  # noqa: E402
-from signalclaw.api import app  # noqa: E402
+]
 
 # Two distinct tenants for cross-tenant isolation checks.
 ALICE = {"x-api-key": "reader-test-key"}  # non-admin tenant
@@ -45,7 +32,7 @@ def _warm(client, headers, ua):
     assert r.status_code == 200, r.text
 
 
-def test_me_sessions_returns_only_caller_sessions():
+def test_me_sessions_returns_only_caller_sessions(app):
     c = TestClient(app)
     _warm(c, ALICE, "alice-laptop/1.0")
     _warm(c, ALICE, "alice-phone/1.0")
@@ -65,7 +52,7 @@ def test_me_sessions_returns_only_caller_sessions():
     assert current[0]["user_agent"] == "alice-laptop/1.0"
 
 
-def test_me_sessions_revoke_own_session():
+def test_me_sessions_revoke_own_session(app):
     c = TestClient(app)
     _warm(c, ALICE, "alice-laptop/2.0")
     _warm(c, ALICE, "alice-phone/2.0")
@@ -87,7 +74,7 @@ def test_me_sessions_revoke_own_session():
     assert phone["id"] not in ids
 
 
-def test_me_sessions_cannot_revoke_other_tenant_session():
+def test_me_sessions_cannot_revoke_other_tenant_session(app):
     """Cross-tenant isolation: Alice cannot revoke Bob's session.
     The endpoint returns 404 (not 403) so it cannot be used as an
     oracle to enumerate other tenants' session ids.
@@ -120,7 +107,7 @@ def test_me_sessions_cannot_revoke_other_tenant_session():
     assert r.status_code == 200
 
 
-def test_me_sessions_revoke_others_keeps_current():
+def test_me_sessions_revoke_others_keeps_current(app):
     c = TestClient(app)
     _warm(c, ALICE, "alice-laptop/4.0")
     _warm(c, ALICE, "alice-phone/4.0")
@@ -145,30 +132,7 @@ def test_me_sessions_revoke_others_keeps_current():
     assert r.status_code == 401, r.text
 
 
-def test_me_sessions_requires_auth():
+def test_me_sessions_requires_auth(app):
     c = TestClient(app)
     r = c.get("/me/sessions")
     assert r.status_code in (401, 403)
-
-
-def teardown_module(_mod):
-    """Leave the shared session + revocation stores clean so other
-    test modules that depend on a fresh ledger (e.g.
-    test_sessions_admin.py) are not order-coupled to us.
-    """
-    try:
-        store = getattr(app.state, "session_store", None)
-        if store is not None:
-            store.revoke_all()
-    except Exception:
-        pass
-    try:
-        rev = getattr(app.state, "revocation_store", None)
-        if rev is not None:
-            for r in list(rev.list()):
-                if getattr(r, "scope", "session") == "session":
-                    rev.clear_session(r.session_id)
-                elif r.key_id:
-                    rev.clear_key(r.key_id)
-    except Exception:
-        pass

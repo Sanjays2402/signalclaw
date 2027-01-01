@@ -2,14 +2,12 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 # Ensure auth registry picks up a deterministic admin key for /audit access.
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
 
 _KEYS_JSON = json.dumps([
     {"key": "admin-key", "scopes": ["read", "trade", "admin"], "label": "ops"},

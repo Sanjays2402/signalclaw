@@ -1,20 +1,16 @@
 from __future__ import annotations
-import os
 from fastapi.testclient import TestClient
-
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-from signalclaw.api import app
 
 HEAD = {"x-api-key": "test-key"}
 
 
-def test_risk_size_endpoint_requires_key():
+def test_risk_size_endpoint_requires_key(app):
     c = TestClient(app)
     r = c.post("/risk/size", json={"ticker": "MSFT", "label": "watch", "score": 0.8})
     assert r.status_code in (401, 403)
 
 
-def test_risk_size_endpoint_404_for_unknown_no_data():
+def test_risk_size_endpoint_404_for_unknown_no_data(app):
     # Use a ticker very unlikely to fetch in offline tests and no cache
     c = TestClient(app)
     r = c.post("/risk/size", headers=HEAD, json={

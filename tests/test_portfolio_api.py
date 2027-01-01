@@ -1,14 +1,10 @@
 from __future__ import annotations
-import os
 from fastapi.testclient import TestClient
-
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-from signalclaw.api import app
 
 HEAD = {"x-api-key": "test-key"}
 
 
-def test_portfolio_api_add_list_remove():
+def test_portfolio_api_add_list_remove(app):
     c = TestClient(app)
     r = c.post("/portfolio/trades", headers=HEAD, json={
         "ticker": "msft", "side": "buy", "quantity": 10, "price": 100,
@@ -33,7 +29,7 @@ def test_portfolio_api_add_list_remove():
     assert r.status_code == 404
 
 
-def test_portfolio_api_rejects_bad_side():
+def test_portfolio_api_rejects_bad_side(app):
     c = TestClient(app)
     r = c.post("/portfolio/trades", headers=HEAD, json={
         "ticker": "X", "side": "short", "quantity": 1, "price": 1, "date": "2026-01-01",
@@ -41,7 +37,7 @@ def test_portfolio_api_rejects_bad_side():
     assert r.status_code == 400
 
 
-def test_portfolio_api_requires_key():
+def test_portfolio_api_requires_key(app):
     c = TestClient(app)
     assert c.get("/portfolio/trades").status_code in (401, 403)
     assert c.get("/portfolio/snapshot").status_code in (401, 403)

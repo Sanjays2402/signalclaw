@@ -1,16 +1,12 @@
 """API tests for sector rotation endpoint."""
 from __future__ import annotations
 
-import os
 from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
-
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-from signalclaw.api import app
 
 HEAD = {"x-api-key": "test-key"}
 
@@ -52,7 +48,7 @@ def patched_loader():
         yield panel
 
 
-def test_rotation_endpoint_returns_scores(patched_loader):
+def test_rotation_endpoint_returns_scores(app, patched_loader):
     c = TestClient(app)
     qs = "tickers=" + ",".join(["AAPL", "MSFT", "NVDA", "XOM", "CVX", "JPM", "BAC"])
     r = c.get(f"/rotation?{qs}", headers=HEAD)
@@ -66,19 +62,19 @@ def test_rotation_endpoint_returns_scores(patched_loader):
     assert "Technology" in body["overweight"]
 
 
-def test_rotation_missing_benchmark_returns_404(patched_loader):
+def test_rotation_missing_benchmark_returns_404(app, patched_loader):
     c = TestClient(app)
     r = c.get("/rotation?benchmark=ZZZZ&tickers=AAPL,MSFT", headers=HEAD)
     assert r.status_code == 404
 
 
-def test_rotation_bad_lookbacks(patched_loader):
+def test_rotation_bad_lookbacks(app, patched_loader):
     c = TestClient(app)
     r = c.get("/rotation?tickers=AAPL,MSFT&lookback_short=0", headers=HEAD)
     assert r.status_code == 400
 
 
-def test_rotation_requires_api_key(patched_loader):
+def test_rotation_requires_api_key(app, patched_loader):
     c = TestClient(app)
     r = c.get("/rotation?tickers=AAPL,MSFT")
     assert r.status_code in (401, 403)

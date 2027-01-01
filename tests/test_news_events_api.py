@@ -1,15 +1,12 @@
 """API tests for news events."""
 from __future__ import annotations
 
-import os
 from unittest.mock import patch
 
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-from signalclaw.api import app
 from signalclaw.config import get_settings
 
 HEAD = {"x-api-key": "test-key"}
@@ -26,12 +23,8 @@ def _reset_events():
         p.unlink()
 
 
-def _c():
-    return TestClient(app)
-
-
-def test_create_list_remove():
-    c = _c()
+def test_create_list_remove(app):
+    c = TestClient(app)
     r = c.post("/news-events", headers=HEAD, json={
         "ticker": "aapl", "headline": "Apple beats", "event_date": "2026-04-01",
         "tags": ["Earnings", "beat"], "source": "reuters",
@@ -54,22 +47,22 @@ def test_create_list_remove():
     assert r.status_code == 404
 
 
-def test_bad_date_returns_400():
-    c = _c()
+def test_bad_date_returns_400(app):
+    c = TestClient(app)
     r = c.post("/news-events", headers=HEAD, json={
         "ticker": "X", "headline": "h", "event_date": "2026/01/01",
     })
     assert r.status_code == 400
 
 
-def test_requires_api_key():
-    c = _c()
+def test_requires_api_key(app):
+    c = TestClient(app)
     r = c.get("/news-events")
     assert r.status_code in (401, 403)
 
 
-def test_study_endpoint_with_mocked_prices():
-    c = _c()
+def test_study_endpoint_with_mocked_prices(app):
+    c = TestClient(app)
     # Seed two events
     for body in [
         {"ticker": "AAPL", "headline": "h", "event_date": "2026-01-15",
@@ -108,8 +101,8 @@ def test_study_endpoint_with_mocked_prices():
     assert "downgrade" in body["by_tag"]
 
 
-def test_study_bad_horizons():
-    c = _c()
+def test_study_bad_horizons(app):
+    c = TestClient(app)
     r = c.get("/news-events/study?horizons=abc", headers=HEAD)
     assert r.status_code == 400
     r = c.get("/news-events/study?horizons=", headers=HEAD)

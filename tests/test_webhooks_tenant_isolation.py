@@ -21,47 +21,20 @@ app, prove that:
   surface.
 """
 from __future__ import annotations
-import os
-import tempfile
-import json as _json
 
 from fastapi.testclient import TestClient
 
-_TMP = tempfile.mkdtemp(prefix="sc_webhook_iso_")
-os.environ["DATA_DIR"] = _TMP
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-iso-default")
-# Extend any pre-existing registry instead of clobbering it so this
-# module and the sibling webhook test modules can run in any order
-# within a single pytest session.
-_existing_keys = []
-try:
-    _existing_keys = _json.loads(
-        os.environ.get("SIGNALCLAW_API_KEYS_JSON", "[]"))
-except Exception:
-    _existing_keys = []
-_existing = {k.get("key") for k in _existing_keys}
-for _k in [
-    {"key": "iso-admin-key", "scopes": ["read", "trade", "admin"],
-     "label": "iso-admin"},
-    {"key": "cb-admin-key", "scopes": ["read", "trade", "admin"],
-     "label": "cb-admin"},
-    {"key": "hl-admin-key", "scopes": ["read", "trade", "admin"],
-     "label": "hl-admin"},
-]:
-    if _k["key"] not in _existing:
-        _existing_keys.append(_k)
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = _json.dumps(_existing_keys)
+from signalclaw.webhooks import DeliveryAttempt
 
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-reset_registry()
-
-from signalclaw.api import app  # noqa: E402
-from signalclaw.webhooks import DeliveryAttempt  # noqa: E402
+TEST_API_KEY = "test-iso-default"
+TEST_API_KEYS = [
+    {"key": "iso-admin-key", "scopes": ["read", "trade", "admin"], "label": "iso-admin"},
+]
 
 ADMIN = {"x-api-key": "iso-admin-key"}
 
 
-def _mint(label: str, role: str = "member"):
+def _mint(app, label: str, role: str = "member"):
     c = TestClient(app)
     r = c.post("/admin/keys", headers=ADMIN, json={
         "label": label, "scopes": ["read", "trade"], "role": role,
@@ -70,10 +43,10 @@ def _mint(label: str, role: str = "member"):
     return r.json()["secret"]
 
 
-def test_webhook_is_invisible_to_other_user_keys():
+def test_webhook_is_invisible_to_other_user_keys(app):
     c = TestClient(app)
-    alice = _mint("alice")
-    bob = _mint("bob")
+    alice = _mint(app, "alice")
+    bob = _mint(app, "bob")
 
     # Alice creates a webhook.
     r = c.post("/webhooks", headers={"x-api-key": alice}, json={
@@ -100,10 +73,10 @@ def test_webhook_is_invisible_to_other_user_keys():
     assert alice_sub["id"] in ids
 
 
-def test_other_key_cannot_delete_or_enumerate_via_id():
+def test_other_key_cannot_delete_or_enumerate_via_id(app):
     c = TestClient(app)
-    alice = _mint("alice2")
-    bob = _mint("bob2")
+    alice = _mint(app, "alice2")
+    bob = _mint(app, "bob2")
     r = c.post("/webhooks", headers={"x-api-key": alice}, json={
         "url": "https://alice2.example.test/hook"})
     sid = r.json()["id"]
@@ -121,11 +94,11 @@ def test_other_key_cannot_delete_or_enumerate_via_id():
     assert r.status_code == 200
 
 
-def test_replay_blocked_across_tenants():
+def test_replay_blocked_across_tenants(app):
     """A delivery attempt belonging to Alice cannot be replayed by Bob."""
     c = TestClient(app)
-    alice = _mint("alice3")
-    bob = _mint("bob3")
+    alice = _mint(app, "alice3")
+    bob = _mint(app, "bob3")
     r = c.post("/webhooks", headers={"x-api-key": alice}, json={
         "url": "https://alice3.example.test/hook"})
     alice_sid = r.json()["id"]

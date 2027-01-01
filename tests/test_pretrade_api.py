@@ -1,16 +1,12 @@
 """API test for /risk/pretrade."""
 from __future__ import annotations
 
-import os
 from fastapi.testclient import TestClient
-
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-from signalclaw.api import app
 
 HEAD = {"x-api-key": "test-key"}
 
 
-def test_pretrade_basic():
+def test_pretrade_basic(app):
     c = TestClient(app)
     r = c.post("/risk/pretrade", headers=HEAD, json={
         "ticker": "AAPL", "side": "long",
@@ -25,7 +21,7 @@ def test_pretrade_basic():
     assert body["planned_r_multiple"] == 2.0
 
 
-def test_pretrade_with_costs_reduces_shares():
+def test_pretrade_with_costs_reduces_shares(app):
     c = TestClient(app)
     r = c.post("/risk/pretrade", headers=HEAD, json={
         "ticker": "X", "side": "long",
@@ -38,7 +34,7 @@ def test_pretrade_with_costs_reduces_shares():
     assert body["fees"] == 30.0
 
 
-def test_pretrade_bad_geometry_returns_400():
+def test_pretrade_bad_geometry_returns_400(app):
     c = TestClient(app)
     r = c.post("/risk/pretrade", headers=HEAD, json={
         "ticker": "X", "side": "long",
@@ -47,7 +43,7 @@ def test_pretrade_bad_geometry_returns_400():
     assert r.status_code == 400
 
 
-def test_pretrade_requires_api_key():
+def test_pretrade_requires_api_key(app):
     c = TestClient(app)
     r = c.post("/risk/pretrade", json={
         "ticker": "X", "side": "long",

@@ -1,26 +1,10 @@
 from __future__ import annotations
-import os
 import json
 import time
 
 import pytest
 
-
-def _fresh_app(env: dict):
-    """Build a fresh FastAPI app with patched env so middleware/registry pick it up."""
-    for k, v in env.items():
-        os.environ[k] = v
-    # Reset cached settings + registry so the new env is honored
-    from signalclaw.config import get_settings as _gs
-    _gs.cache_clear()
-    from signalclaw.api import rate_limit
-    rate_limit.reset_registry()
-    # Reimport app module fresh
-    import importlib
-    import sys
-    app_mod = sys.modules["signalclaw.api.app"]
-    importlib.reload(app_mod)
-    return app_mod.app
+from signalclaw.api import create_app
 
 
 def test_token_bucket_drains_and_refills():
@@ -90,7 +74,7 @@ def test_rate_limit_middleware_returns_429(monkeypatch):
     monkeypatch.setenv("SIGNALCLAW_RATE_LIMIT_WRITE_PER_MIN", "2")
     monkeypatch.setenv("SIGNALCLAW_API_KEY", "rl-key")
     monkeypatch.delenv("SIGNALCLAW_API_KEYS_JSON", raising=False)
-    app = _fresh_app({})
+    app = create_app()
     from fastapi.testclient import TestClient
     c = TestClient(app)
     h = {"x-api-key": "rl-key"}
@@ -106,7 +90,3 @@ def test_rate_limit_middleware_returns_429(monkeypatch):
     # /health is exempt and should always succeed
     for _ in range(5):
         assert c.get("/health").status_code == 200
-
-    # cleanup so other tests see middleware disabled again
-    monkeypatch.setenv("SIGNALCLAW_RATE_LIMIT_ENABLED", "0")
-    _fresh_app({})

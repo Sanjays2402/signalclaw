@@ -1,37 +1,25 @@
 """Tests for the workspace-level (global) IP allowlist."""
-import json
-import os
-import tempfile
-
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-os.environ.setdefault("SIGNALCLAW_MFA_REQUIRED_FOR_ADMIN", "0")
-os.environ["SIGNALCLAW_API_KEYS_JSON"] = json.dumps([
-    {"key": "netpol-admin-key", "scopes": ["read", "trade", "admin"], "label": "ci"}
-])
 
 import pytest
 from fastapi.testclient import TestClient
 
 from signalclaw.api import create_app
-from signalclaw.api.rate_limit import reset_registry
-from signalclaw import network_policy
-from signalclaw.config import get_settings
 from signalclaw.network_policy import (
     NetworkPolicyStore,
     normalise_cidr,
     MAX_CIDRS,
 )
 
+TEST_API_KEYS = [
+    {"key": "netpol-admin-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
+]
+
 ADMIN = {"x-api-key": "netpol-admin-key"}
 
 
-def _fresh_app(tmp_path_factory):
-    d = tmp_path_factory.mktemp("sc_netpolicy")
-    os.environ["DATA_DIR"] = str(d)
-    get_settings.cache_clear()
-    network_policy.reset_store()
-    reset_registry()
-    return create_app()
+@pytest.fixture(autouse=True)
+def configure_mfa(monkeypatch):
+    monkeypatch.setenv("SIGNALCLAW_MFA_REQUIRED_FOR_ADMIN", "0")
 
 
 def test_normalise_cidr_accepts_bare_ip():
@@ -60,8 +48,7 @@ def test_store_caps_cidr_count(tmp_path):
         s.set(enabled=True, cidrs=too_many)
 
 
-def test_disabled_policy_lets_everyone_through(tmp_path_factory):
-    app = _fresh_app(tmp_path_factory)
+def test_disabled_policy_lets_everyone_through(app):
     c = TestClient(app)
     r = c.get("/watchlist", headers={
         "x-api-key": "test-key",
@@ -70,10 +57,10 @@ def test_disabled_policy_lets_everyone_through(tmp_path_factory):
     assert r.status_code == 200
 
 
-def test_enabled_policy_blocks_unlisted_ip(tmp_path_factory, monkeypatch):
+def test_enabled_policy_blocks_unlisted_ip(monkeypatch):
     # Trust XFF so the test can spoof a non-loopback client IP.
     monkeypatch.setenv("SIGNALCLAW_TRUST_FORWARDED", "1")
-    app = _fresh_app(tmp_path_factory)
+    app = create_app()
     store = app.state.network_policy_store
     store.set(enabled=True, cidrs=["10.0.0.0/8"], actor="test")
     c = TestClient(app)
@@ -96,9 +83,9 @@ def test_enabled_policy_blocks_unlisted_ip(tmp_path_factory, monkeypatch):
     assert r.status_code == 200
 
 
-def test_health_and_metrics_exempt_from_policy(tmp_path_factory, monkeypatch):
+def test_health_and_metrics_exempt_from_policy(monkeypatch):
     monkeypatch.setenv("SIGNALCLAW_TRUST_FORWARDED", "1")
-    app = _fresh_app(tmp_path_factory)
+    app = create_app()
     app.state.network_policy_store.set(
         enabled=True, cidrs=["10.0.0.0/8"], actor="test")
     c = TestClient(app)
@@ -109,8 +96,7 @@ def test_health_and_metrics_exempt_from_policy(tmp_path_factory, monkeypatch):
         assert r.status_code in (200, 404), f"{path} -> {r.status_code}"
 
 
-def test_admin_endpoint_updates_policy(tmp_path_factory):
-    app = _fresh_app(tmp_path_factory)
+def test_admin_endpoint_updates_policy(app):
     c = TestClient(app)
     r = c.get("/admin/network-policy", headers=ADMIN)
     assert r.status_code == 200, (r.status_code, r.text)

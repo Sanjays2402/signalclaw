@@ -1,10 +1,6 @@
 """Tests for the per-IP DoS rate limiter."""
 from __future__ import annotations
 
-import os
-import sys
-import importlib
-
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
@@ -123,32 +119,16 @@ def test_per_ip_wired_into_real_app(monkeypatch):
     monkeypatch.setenv("SIGNALCLAW_API_KEY", "e2e-perip-key")
     monkeypatch.delenv("SIGNALCLAW_API_KEYS_JSON", raising=False)
     monkeypatch.delenv("SIGNALCLAW_RATE_LIMIT_ENABLED", raising=False)
-    from signalclaw.config import get_settings
-    get_settings.cache_clear()
-    from signalclaw.api import rate_limit
-    rate_limit.reset_registry()
-    app_mod = importlib.reload(sys.modules["signalclaw.api.app"])
-    try:
-        c = TestClient(app_mod.app)
-        h = {"x-api-key": "e2e-perip-key"}
-        # Authenticated GET /watchlist passes auth. After 2 requests the
-        # per-IP bucket is empty so the third returns 429 from the per-IP
-        # layer, ahead of the per-key limiter and route handler.
-        r1 = c.get("/watchlist", headers=h)
-        r2 = c.get("/watchlist", headers=h)
-        r3 = c.get("/watchlist", headers=h)
-        assert r1.status_code == 200, r1.text
-        assert r2.status_code == 200, r2.text
-        assert r3.status_code == 429, r3.text
-        assert r3.headers.get("X-RateLimit-Scope") == "per-ip"
-    finally:
-        # Restore registry + app module to whatever the surrounding
-        # env says now that monkeypatch has popped our overrides,
-        # so later tests that rely on the default app keep working.
-        for k in ("SIGNALCLAW_PER_IP_PER_MIN", "SIGNALCLAW_RBAC_ENFORCE",
-                  "SIGNALCLAW_API_KEY"):
-            os.environ.pop(k, None)
-        os.environ["SIGNALCLAW_API_KEY"] = "test-key"
-        get_settings.cache_clear()
-        rate_limit.reset_registry()
-        importlib.reload(sys.modules["signalclaw.api.app"])
+    from signalclaw.api import create_app
+    c = TestClient(create_app())
+    h = {"x-api-key": "e2e-perip-key"}
+    # Authenticated GET /watchlist passes auth. After 2 requests the
+    # per-IP bucket is empty so the third returns 429 from the per-IP
+    # layer, ahead of the per-key limiter and route handler.
+    r1 = c.get("/watchlist", headers=h)
+    r2 = c.get("/watchlist", headers=h)
+    r3 = c.get("/watchlist", headers=h)
+    assert r1.status_code == 200, r1.text
+    assert r2.status_code == 200, r2.text
+    assert r3.status_code == 429, r3.text
+    assert r3.headers.get("X-RateLimit-Scope") == "per-ip"

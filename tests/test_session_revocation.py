@@ -11,26 +11,13 @@ removing a row from the session ledger only clears the audit view; the
 same client recreates the row on its next call.
 """
 from __future__ import annotations
-import os
-import tempfile
 
-# Keep env in lock-step with test_sessions_admin.py so the FastAPI
-# app singleton (imported once per process) sees the same key set
-# regardless of test order.
-_TMP = tempfile.mkdtemp(prefix="sc_revocation_test_")
-os.environ.setdefault("DATA_DIR", _TMP)
-os.environ.setdefault("SIGNALCLAW_API_KEY", "test-key")
-import json as _json
-os.environ.setdefault("SIGNALCLAW_API_KEYS_JSON", _json.dumps([
+from fastapi.testclient import TestClient
+
+TEST_API_KEYS = [
     {"key": "admin-test-key", "scopes": ["read", "trade", "admin"], "label": "ci"},
     {"key": "reader-test-key", "scopes": ["read"], "label": "reader"},
-]))
-
-from signalclaw.api.rate_limit import reset_registry  # noqa: E402
-reset_registry()
-
-from fastapi.testclient import TestClient  # noqa: E402
-from signalclaw.api import app  # noqa: E402
+]
 
 ADMIN_UA = "rev-admin/1.0"
 READER_UA = "rev-reader/1.0"
@@ -64,7 +51,7 @@ def _clear_all_revocations(c: TestClient) -> None:
             c.post(f"/admin/sessions/{r['session_id']}/restore", headers=ADMIN)
 
 
-def test_revoke_session_blocks_future_requests_then_restore_unblocks():
+def test_revoke_session_blocks_future_requests_then_restore_unblocks(app):
     c = TestClient(app)
     _clear_all_revocations(c)
     sid = _seed_session(c, READER)
@@ -97,7 +84,7 @@ def test_revoke_session_blocks_future_requests_then_restore_unblocks():
     _clear_all_revocations(c)
 
 
-def test_revoke_key_blocks_every_session_for_that_key():
+def test_revoke_key_blocks_every_session_for_that_key(app):
     c = TestClient(app)
     _clear_all_revocations(c)
     # Seed two distinct sessions for the reader key (two UAs).
@@ -141,7 +128,7 @@ def test_revoke_key_blocks_every_session_for_that_key():
     _clear_all_revocations(c)
 
 
-def test_revoke_all_exempts_calling_admin_and_blocks_others():
+def test_revoke_all_exempts_calling_admin_and_blocks_others(app):
     c = TestClient(app)
     _clear_all_revocations(c)
     # Seed both admin and reader sessions.
@@ -162,7 +149,7 @@ def test_revoke_all_exempts_calling_admin_and_blocks_others():
     _clear_all_revocations(c)
 
 
-def test_admin_recovery_surface_reachable_after_self_revoke():
+def test_admin_recovery_surface_reachable_after_self_revoke(app):
     """An operator who accidentally revokes their own session must
     still reach /admin/sessions/* to undo the action.
     """
