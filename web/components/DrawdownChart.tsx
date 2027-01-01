@@ -40,7 +40,7 @@ export default function DrawdownChart({
               fontSize: 11,
               fontFamily: "var(--font-mono)",
             }}
-            formatter={(v: number) => `${(v * 100).toFixed(2)}%`}
+            formatter={(v) => typeof v === "number" ? `${(v * 100).toFixed(2)}%` : v ?? ""}
             labelStyle={{ color: "#6C7388" }}
           />
           {trigger != null && (

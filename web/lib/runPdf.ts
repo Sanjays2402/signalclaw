@@ -66,7 +66,7 @@ function text(op: TextOp): Op {
   return `BT /${op.font} ${fmtNum(op.size)} Tf ${fmtNum(op.x)} ${fmtNum(op.y)} Td (${pdfStr(ascii(op.text))}) Tj ET`;
 }
 
-export function buildRunPdf(run: SavedRun): Uint8Array {
+export function buildRunPdf(run: SavedRun): Uint8Array<ArrayBuffer> {
   // Letter: 612 x 792 pt.
   const W = 612;
   const H = 792;

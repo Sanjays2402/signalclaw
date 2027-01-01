@@ -93,7 +93,7 @@ function Alerts() {
     setEditId(a.id);
     const isPct = a.condition.includes("pct");
     const displayVal = isPct
-      ? (a.value * 100).toString()
+      ? (Number(a.value) * 100).toString()
       : String(a.value);
     setEditValue(displayVal);
     setEditNote(a.note ?? "");
